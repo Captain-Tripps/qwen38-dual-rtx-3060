@@ -8,12 +8,20 @@ Posted 29 Aug 2026 (status `APPROVED`):
 - Report `cmtejxsfx0017n001rwcqcy9k` on [unsloth/Qwen3.8-27B-GGUF](https://www.localmaxxing.com/en/models/unsloth/Qwen3.8-27B-GGUF)
 - Profile: [Captain-Tripps](https://www.localmaxxing.com/en/user/Captain-Tripps)
 
+Posted 29 Aug 2026, Qwen3.6-35B-A3B 88k (status `APPROVED`):
+
+- Speed test `cmteqha6p0034n0016to5zgpe` — 129.43 tok/s out, 2× RTX 3060 12GB, ctx 90112
+- Report `cmteqhagf0037n001gxswyf2g` on [unsloth/Qwen3.6-35B-A3B-GGUF](https://www.localmaxxing.com/en/models/unsloth/Qwen3.6-35B-A3B-GGUF)
+- Payload: [`speed-test-35b-a3b.json`](speed-test-35b-a3b.json) / [`REPORT-35b-a3b.md`](REPORT-35b-a3b.md)
+
 ## Repeat later
 
 ```powershell
 $env:LOCALMAXXING_API_KEY = 'bhk_...'
-python localmaxxing/submit.py --dry-run-only   # validate only
+python localmaxxing/submit.py --dry-run-only   # validate 27B payload
 python localmaxxing/submit.py                  # dry-run, then speed-test + report
+python localmaxxing/submit.py --35b --dry-run-only
+python localmaxxing/submit.py --35b            # Qwen3.6-35B-A3B 88k row
 ```
 
 Python’s default User-Agent is blocked by Cloudflare (403 / Error 1010). `submit.py` sends a browser UA. Rate limit is one speed-test write per minute.

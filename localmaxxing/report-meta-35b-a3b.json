@@ -1,0 +1,9 @@
+{
+  "title": "Qwen3.6-35B-A3B on dual RTX 3060 12GB (llama.cpp tensor + MTP, 88k)",
+  "summary": "Two RTX 3060 12GB, no NVLink. llama.cpp b10682, Unsloth UD-Q4_K_XL, 88k. Tensor split + native MTP + q4_0 draft KV: 129 tok/s code / 104 tok/s prose. 96k+MTP does not fit.",
+  "contentFormat": "gfm",
+  "tags": ["throughput", "multi-gpu", "rtx-3060", "llama.cpp", "qwen3.6", "moe"],
+  "benchmarkRunIds": [],
+  "evalRunIds": [],
+  "published": true
+}

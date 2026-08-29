@@ -1,0 +1,45 @@
+{
+  "id": "2026-08-29-35b-a3b-88k",
+  "date": "2026-08-29",
+  "hardware": "2x NVIDIA GeForce RTX 3060 12GB (no NVLink)",
+  "model": "unsloth/Qwen3.6-35B-A3B-GGUF Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+  "engine": "llama.cpp",
+  "build": "b10682 (commit 5ea1b124e)",
+  "vision": false,
+  "ctx": 90112,
+  "kv": "q4_0 / q4_0",
+  "kv_draft": "q4_0 / q4_0",
+  "protocol": {
+    "endpoint": "/v1/chat/completions",
+    "max_tokens": 256,
+    "thinking": false,
+    "metric": "timings.predicted_per_second"
+  },
+  "prompts": "see prompts.md",
+  "runs": [
+    {
+      "name": "b10413 layer-split 21,20 + MTP n-max 2 (131k)",
+      "code_tok_s": 79.31,
+      "prose_tok_s": 66.31,
+      "ctx": 131072,
+      "vram_mib": [11375, 11699]
+    },
+    {
+      "name": "b10682 tensor-split 1,1 + MTP n-max 2 (64k)",
+      "code_tok_s": 131.57,
+      "prose_tok_s": 107.68,
+      "ctx": 65536,
+      "vram_mib": [11607, 11607]
+    },
+    {
+      "name": "b10682 tensor-split 1,1 + MTP n-max 2, draft KV q4_0 (88k)",
+      "code_tok_s": 129.43,
+      "prose_tok_s": 104.41,
+      "ctx": 90112,
+      "vram_mib": [11887, 11887],
+      "winner": true,
+      "fingerprint": "b10682-5ea1b124e",
+      "notes": "Locked production. 96k+MTP OOM. 96k without MTP loads. 92k+MTP loads then dies on later requests."
+    }
+  ]
+}

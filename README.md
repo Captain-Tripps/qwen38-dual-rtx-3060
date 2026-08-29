@@ -14,6 +14,8 @@ Current daily driver (29 Aug 2026):
 
 Copy-paste recipe: [`recipe/winner.sh`](recipe/winner.sh). Session log: [`results/`](results/).
 
+Also locked on the same cards (29 Aug 2026): **Qwen3.6-35B-A3B** Unsloth `UD-Q4_K_XL`, **88k**, tensor + MTP, draft KV q4_0 — **129 tok/s code / 104 tok/s prose**, ~11.6 GB/card. Recipe: [`recipe/winner-35b-a3b.sh`](recipe/winner-35b-a3b.sh). 96k+MTP does not fit.
+
 ## Why tensor split, not DFLASH2
 
 On two 12GB cards, the second GPU only helps decode if both cards work **every token**. Tensor split does that. Layer split pipelines layers, so one card sits idle.

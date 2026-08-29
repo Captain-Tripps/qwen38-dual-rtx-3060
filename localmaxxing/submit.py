@@ -62,11 +62,18 @@ def post(path: str, payload: dict, token: str) -> tuple[int, object]:
 
 def main() -> None:
     token = key()
-    speed = json.loads((LMX / "speed-test-code.json").read_text(encoding="utf-8"))
+    thirty_five = "--35b" in sys.argv
+    speed_name = "speed-test-35b-a3b.json" if thirty_five else "speed-test-code.json"
+    report_name = "REPORT-35b-a3b.md" if thirty_five else "REPORT.md"
+    meta_name = "report-meta-35b-a3b.json" if thirty_five else "report-meta.json"
+    speed = json.loads((LMX / speed_name).read_text(encoding="utf-8"))
     # Catalog model page is Qwen/Qwen3.8-27B; keep Unsloth quant in the payload.
     if "--qwen-base" in sys.argv:
-        speed["hfId"] = "Qwen/Qwen3.8-27B"
+        speed["hfId"] = (
+            "Qwen/Qwen3.6-35B-A3B" if thirty_five else "Qwen/Qwen3.8-27B"
+        )
 
+    print("payload", speed_name, "hfId", speed.get("hfId"))
     print("=== DRY-RUN speed-test ===")
     code, body = post("/api/speed-tests/dry-run", speed, token)
     print(code, json.dumps(body, indent=2)[:2000])
@@ -86,8 +93,8 @@ def main() -> None:
     if isinstance(body, dict):
         run_id = body.get("id") or (body.get("run") or {}).get("id")
 
-    meta = json.loads((LMX / "report-meta.json").read_text(encoding="utf-8"))
-    meta["content"] = (LMX / "REPORT.md").read_text(encoding="utf-8")
+    meta = json.loads((LMX / meta_name).read_text(encoding="utf-8"))
+    meta["content"] = (LMX / report_name).read_text(encoding="utf-8")
     if run_id:
         meta["benchmarkRunIds"] = [run_id]
 

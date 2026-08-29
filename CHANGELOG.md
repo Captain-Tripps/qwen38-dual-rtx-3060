@@ -2,6 +2,7 @@
 
 ## 2026-08-29
 
+- Locked **Qwen3.6-35B-A3B** at **88k** (90112): b10682 tensor + MTP, main and draft KV q4_0. **129.4 / 104.4** tok/s. 96k+MTP OOM; 96k without MTP loads.
 - Side-built llama.cpp **b10682** (DFLASH2 merged since b10658).
 - Fair A/B at **64k**, text-only, dual RTX 3060 12GB.
 - Tensor + MTP: **51.1 → 57.0** code tok/s, **43.4 → 45.5** prose vs b10413.
