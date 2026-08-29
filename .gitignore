@@ -1,0 +1,10 @@
+.env
+.env.*
+*.gguf
+*.so
+*.dll
+llama-swap*.yaml
+*.log
+.DS_Store
+Thumbs.db
+localmaxxing/.api-key

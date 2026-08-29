@@ -1,0 +1,10 @@
+{
+  "hwClass": "DISCRETE_GPU",
+  "gpuName": "RTX 3060",
+  "gpuCount": 2,
+  "vramGb": 12,
+  "cpu": "Xeon E5-2690 v4",
+  "ramGb": 64,
+  "os": "Ubuntu 24.04",
+  "powerWatts": 340
+}

@@ -1,0 +1,28 @@
+{
+  "hfId": "unsloth/Qwen3.8-27B-GGUF",
+  "hardware": {
+    "hwClass": "DISCRETE_GPU",
+    "gpuName": "RTX 3060",
+    "gpuCount": 2,
+    "vramGb": 12,
+    "cpu": "Xeon E5-2690 v4",
+    "ramGb": 64,
+    "os": "Ubuntu 24.04",
+    "powerWatts": 340
+  },
+  "engineName": "llama.cpp",
+  "quantization": "UD-Q4_K_XL",
+  "tokSOut": 56.97,
+  "contextLength": 65536,
+  "notes": "Dual RTX 3060 12GB, no NVLink. Chat decode tok/s with native MTP (spec-type draft-mtp, n-max 2), thinking off, 256-token code prompt. Not llama-bench without speculation. Vision off. llama.cpp b10682.",
+  "engineFlags": {
+    "commandSnippet": "GGML_CUDA_ALLREDUCE=internal llama-server -m Qwen3.8-27B-UD-Q4_K_XL.gguf -ngl 99 --split-mode tensor --tensor-split 1,1 -c 65536 -ctk q4_0 -ctv q4_0 -np 1 -fa on --spec-type draft-mtp --spec-draft-n-max 2",
+    "tensorParallel": 2,
+    "pipelineParallel": 1,
+    "splitMode": "tensor",
+    "gpuLayers": 99,
+    "kvCacheDtype": "q4_0",
+    "flashAttn": true,
+    "concurrency": 1
+  }
+}

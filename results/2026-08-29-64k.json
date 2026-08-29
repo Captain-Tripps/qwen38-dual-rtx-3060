@@ -1,0 +1,43 @@
+{
+  "id": "2026-08-29-64k",
+  "date": "2026-08-29",
+  "hardware": "2x NVIDIA GeForce RTX 3060 12GB (no NVLink)",
+  "model": "unsloth/Qwen3.8-27B-GGUF Qwen3.8-27B-UD-Q4_K_XL.gguf",
+  "engine": "llama.cpp",
+  "build": "b10682 (commit 5ea1b124e) vs b10413 (build 10422)",
+  "vision": false,
+  "ctx": 65536,
+  "kv": "q4_0 / q4_0",
+  "protocol": {
+    "endpoint": "/v1/chat/completions",
+    "max_tokens": 256,
+    "thinking": false,
+    "metric": "timings.predicted_per_second"
+  },
+  "prompts": "see prompts.md",
+  "runs": [
+    {
+      "name": "b10413 tensor-split 1,1 + MTP n-max 2",
+      "code_tok_s": 51.1,
+      "prose_tok_s": 43.37,
+      "vram_mib": [9825, 9825]
+    },
+    {
+      "name": "b10682 tensor-split 1,1 + MTP n-max 2",
+      "code_tok_s": 56.97,
+      "prose_tok_s": 45.5,
+      "vram_mib": [9779, 9779],
+      "winner": true,
+      "fingerprint": "b10682-5ea1b124e"
+    },
+    {
+      "name": "b10682 layer-split + DFLASH2 n-max 7",
+      "code_tok_s": 36.25,
+      "prose_tok_s": 16.09,
+      "vram_mib": [11601, 9691],
+      "draft": "incoai/Qwen3.8-27B-DFlash2-GGUF Q4_K_M (1.14G)",
+      "notes": "Official DFLASH2 (merged b10658). Still cannot use --split-mode tensor (#27819, #27858 draft). Lost to tensor+MTP."
+    }
+  ],
+  "takeaway": "New llama.cpp helped. Official DFLASH2 did not, because it still cannot tensor-split on two 12GB cards."
+}

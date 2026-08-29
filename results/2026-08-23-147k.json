@@ -1,0 +1,45 @@
+{
+  "id": "2026-08-23-147k",
+  "date": "2026-08-23",
+  "hardware": "2x NVIDIA GeForce RTX 3060 12GB (no NVLink)",
+  "model": "unsloth/Qwen3.8-27B-GGUF Qwen3.8-27B-UD-Q4_K_XL.gguf",
+  "engine": "llama.cpp",
+  "build": "b10413 (build 10422, commit bdffafa5d)",
+  "vision": false,
+  "protocol": {
+    "endpoint": "/v1/chat/completions",
+    "max_tokens": 256,
+    "thinking": false,
+    "metric": "timings.predicted_per_second"
+  },
+  "prompts": "see prompts.md",
+  "runs": [
+    {
+      "name": "layer-split + MTP n-max 3",
+      "ctx": 147456,
+      "code_tok_s": 37.6,
+      "prose_tok_s": 24.0,
+      "accept": "93% code / 47% prose",
+      "vram_mib": [11625, 11069]
+    },
+    {
+      "name": "tensor-split 1,1 + MTP n-max 2",
+      "ctx": 147456,
+      "code_tok_s": 44.8,
+      "prose_tok_s": 35.3,
+      "accept": "93% code / 62% prose",
+      "vram_mib": [11091, 11091],
+      "winner": true
+    },
+    {
+      "name": "layer-split + DFLASH2 n-max 7 (PR #27342 lab, 32k)",
+      "ctx": 32768,
+      "code_tok_s": 39.9,
+      "prose_tok_s": 20.4,
+      "accept": "84% code / 34% prose",
+      "vram_mib": [11077, 9213],
+      "notes": "Tensor+DFLASH2 asserted. Layer split cannot match tensor+MTP on two 12GB cards."
+    }
+  ],
+  "takeaway": "On dual 3060s, split mode beats the draft model. Tensor + native MTP is the daily driver."
+}
