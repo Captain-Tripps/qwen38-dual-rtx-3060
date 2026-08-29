@@ -2,7 +2,7 @@
 
 Reproducible local decode numbers for **two NVIDIA GeForce RTX 3060 12GB** cards (24GB combined, **no NVLink**). Model is Unsloth `Qwen3.8-27B-UD-Q4_K_XL`. Engine is llama.cpp **b10682**.
 
-Repo: track the command, A/B tables, and later sessions in one place.
+Repo: [github.com/Captain-Tripps/qwen38-dual-rtx-3060](https://github.com/Captain-Tripps/qwen38-dual-rtx-3060)
 
 ## Setup
 

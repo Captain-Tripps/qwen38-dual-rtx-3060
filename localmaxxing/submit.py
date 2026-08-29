@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Dry-run then submit Localmaxxing speed-test + GFM report. Reads LOCALMAXXING_API_KEY."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LMX = ROOT / "localmaxxing"
+BASE = "https://www.localmaxxing.com"
+
+
+def key() -> str:
+    raw = os.environ.get("LOCALMAXXING_API_KEY", "").strip()
+    if not raw:
+        p = LMX / ".api-key"
+        if p.exists():
+            raw = p.read_text(encoding="utf-8").strip()
+    if not raw.startswith("bhk_"):
+        raise SystemExit("Set LOCALMAXXING_API_KEY or localmaxxing/.api-key")
+    return raw
+
+
+def post(path: str, payload: dict, token: str) -> tuple[int, object]:
+    data = json.dumps(payload).encode()
+    req = urllib.request.Request(
+        BASE + path,
+        data=data,
+        method="POST",
+        headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/128.0.0.0 Safari/537.36"
+            ),
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            body = resp.read().decode()
+            parsed: object
+            try:
+                parsed = json.loads(body)
+            except json.JSONDecodeError:
+                parsed = body[:800]
+            return resp.status, parsed
+    except urllib.error.HTTPError as e:
+        err = e.read().decode(errors="replace")
+        try:
+            parsed = json.loads(err)
+        except json.JSONDecodeError:
+            parsed = err[:1200]
+        return e.code, parsed
+
+
+def main() -> None:
+    token = key()
+    speed = json.loads((LMX / "speed-test-code.json").read_text(encoding="utf-8"))
+    # Catalog model page is Qwen/Qwen3.8-27B; keep Unsloth quant in the payload.
+    if "--qwen-base" in sys.argv:
+        speed["hfId"] = "Qwen/Qwen3.8-27B"
+
+    print("=== DRY-RUN speed-test ===")
+    code, body = post("/api/speed-tests/dry-run", speed, token)
+    print(code, json.dumps(body, indent=2)[:2000])
+    if code >= 400 or (isinstance(body, dict) and body.get("valid") is False):
+        raise SystemExit("dry-run failed")
+
+    if "--dry-run-only" in sys.argv:
+        return
+
+    print("=== SUBMIT speed-test ===")
+    code, body = post("/api/speed-tests", speed, token)
+    print(code, json.dumps(body, indent=2)[:3000])
+    if code >= 400:
+        raise SystemExit("speed-test submit failed")
+
+    run_id = None
+    if isinstance(body, dict):
+        run_id = body.get("id") or (body.get("run") or {}).get("id")
+
+    meta = json.loads((LMX / "report-meta.json").read_text(encoding="utf-8"))
+    meta["content"] = (LMX / "REPORT.md").read_text(encoding="utf-8")
+    if run_id:
+        meta["benchmarkRunIds"] = [run_id]
+
+    hf = speed["hfId"]
+    print("=== SUBMIT report to", hf, "===")
+    code, body = post("/api/models/" + hf + "/reports", meta, token)
+    print(code, json.dumps(body, indent=2)[:3000] if not isinstance(body, str) else body)
+
+
+if __name__ == "__main__":
+    main()

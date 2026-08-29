@@ -2,6 +2,22 @@
 
 Do **not** commit API keys. Create one after GitHub login: [localmaxxing.com](https://www.localmaxxing.com) → dashboard.
 
+Posted 29 Aug 2026 (status `APPROVED`):
+
+- Speed test `cmtejxs5b0014n0018r2he4nh` — 56.97 tok/s out, 2× RTX 3060 12GB
+- Report `cmtejxsfx0017n001rwcqcy9k` on [unsloth/Qwen3.8-27B-GGUF](https://www.localmaxxing.com/en/models/unsloth/Qwen3.8-27B-GGUF)
+- Profile: [Captain-Tripps](https://www.localmaxxing.com/en/user/Captain-Tripps)
+
+## Repeat later
+
+```powershell
+$env:LOCALMAXXING_API_KEY = 'bhk_...'
+python localmaxxing/submit.py --dry-run-only   # validate only
+python localmaxxing/submit.py                  # dry-run, then speed-test + report
+```
+
+Python’s default User-Agent is blocked by Cloudflare (403 / Error 1010). `submit.py` sends a browser UA. Rate limit is one speed-test write per minute.
+
 ## 1. Speed test (leaderboard)
 
 Payload: [`speed-test-code.json`](speed-test-code.json)
