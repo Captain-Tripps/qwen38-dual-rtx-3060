@@ -4,13 +4,15 @@
 
 This is a public log of local llama.cpp tuning for **Qwen3.8-27B** (Unsloth `UD-Q4_K_XL`) on that exact GPU pair. Not a 1x3060 guide. Not a 4090 guide. Two Ampere 12GB cards on PCIe.
 
-Current daily driver (29 Aug 2026):
+Current daily driver (26 Sep 2026):
 
-- **57 tok/s code / 46 tok/s prose** decode
-- llama.cpp **b10682**
-- `--split-mode tensor --tensor-split 1,1 --spec-type draft-mtp --spec-draft-n-max 2`
-- 64k context, q4_0 KV, **text-only** (no mmproj)
-- ~9.8 GB VRAM per card
+- **42.7 output tok/s** while retrieving facts from a 129,000-token prompt; **497.8 prompt-eval tok/s**
+- llama.cpp **0.4.1-dev**, commit `b29c606e2`
+- `--split-mode tensor --tensor-split 1,1 --spec-type ngram-mod,draft-mtp --spec-draft-n-max 3`
+- 131,072-token configured context, q4_0 KV, **text-only** (no mmproj)
+- ~11.1 GB (about 10.9 GiB) VRAM per card
+
+The largest tested prompt was 129,000 tokens (98.42% of configured context), plus a 190-token answer. Both near-limit runs returned all three exact canary facts and had identical prompt/output hashes. See the [long-context report](results/2026-09-26-131k-context.json) and [reproduction harness](benchmarks/long_context_recall.py).
 
 Copy-paste recipe: [`recipe/winner.sh`](recipe/winner.sh). Session log: [`results/`](results/).
 
@@ -24,7 +26,23 @@ DFLASH2 (Inco / z-lab block-diffusion draft, ~1.14GB Q4_K_M) is real and merged 
 
 Do not stack MTP and DFLASH2. llama.cpp takes one `--spec-type`.
 
-## Latest A/B (29 Aug 2026, 64k, no vision)
+## Long-context prefill and recall (26 Sep 2026)
+
+Synthetic operations notes with exact facts placed early, in the middle, and near the end. Each row is one run; the 129k point was repeated twice. `prompt tok/s` and `output tok/s` are separate llama-server timing fields.
+
+| Actual prompt tokens | Prompt tok/s | Output tok/s | Wall time | Exact recall |
+| ---: | ---: | ---: | ---: | :---: |
+| 4,072 | 664.95 | 77.53 | 10.6 s | 3/3 |
+| 16,360 | 692.61 | 62.52 | 27.2 s | 3/3 |
+| 32,743 | 652.35 | 57.02 | 57.4 s | 3/3 |
+| 65,510 | 594.79 | 52.81 | 114.7 s | 3/3 |
+| 98,280 | 537.50 | 45.09 | 188.6 s | 3/3 |
+| 122,855 | 503.28 | 43.85 | 251.9 s | 3/3 |
+| 129,000 | 497.83 mean (2 runs) | 42.70 mean | 264.6 s mean | 3/3 both |
+
+From 16.36k to 129k, prompt-eval throughput declined **28.1%**. All tested prompts completed without overlap or truncation. The test uses deterministic synthetic retrieval prompts, so recall here is a reproducibility check rather than a broad quality evaluation. The 65.5k profile comparison found MTP-only essentially tied on prefill; reducing ubatch from 512 to 256 was about 6% slower and saved ~220 MiB/card. Keep the current ngram+MTP3, ubatch-512 profile for this workload. Full details and limitations are in the result JSON.
+
+## Historical A/B (29 Aug 2026, 64k, no vision)
 
 Same prompts, thinking off, 256 max tokens. Metric: llama-server `timings.predicted_per_second`.
 
@@ -61,11 +79,23 @@ Full dump: [`hardware.json`](hardware.json). Prompts: [`prompts.md`](prompts.md)
 
 Need `LD_LIBRARY_PATH` pointing at that build’s `bin/` if `libggml-*.so` is not on the default path.
 
+For the synthetic long-context sweep, keep the server idle and run:
+
+```bash
+python3 benchmarks/long_context_recall.py \
+  --base-url http://127.0.0.1:8080 \
+  --context-length 131072 \
+  --sizes 4096,16384,32768,65536,98304,122880,129024 \
+  --output results/long-context-results.json
+```
+
+The harness refuses to start if llama-server reports active/deferred requests, monitors for overlap during each sample, and writes results after every completed size. It needs the server’s metrics endpoint enabled.
+
 ## Localmaxxing
 
 Draft speed-test payload and a GFM writeup live in [`localmaxxing/`](localmaxxing/). Hardware is tagged **2× RTX 3060**, `gpuCount: 2`, `vramGb: 12` (per-card, per their API).
 
-Submitting to [localmaxxing.com](https://www.localmaxxing.com) needs your own API key (GitHub login → dashboard). The key does not belong in this repo. See [`localmaxxing/SUBMIT.md`](localmaxxing/SUBMIT.md).
+Submitting to [localmaxxing.com](https://www.localmaxxing.com) needs your own API key (GitHub login → dashboard). The key does not belong in this repo. The long-context submission is drafted separately in [`localmaxxing/REPORT-131k.md`](localmaxxing/REPORT-131k.md) and [`localmaxxing/speed-test-131k.json`](localmaxxing/speed-test-131k.json). Its schema dry-run passed, but the site's verifier flags this capture as unverified; see [`localmaxxing/SUBMIT.md`](localmaxxing/SUBMIT.md) for the missing evidence.
 
 These runs are **chat decode tok/s with native MTP**, not a vanilla `llama-bench` with speculation off. Say that when you post.
 

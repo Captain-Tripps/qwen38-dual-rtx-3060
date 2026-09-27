@@ -60,12 +60,50 @@ def post(path: str, payload: dict, token: str) -> tuple[int, object]:
         return e.code, parsed
 
 
+def get_agent_context(token: str) -> dict:
+    req = urllib.request.Request(
+        BASE + "/api/agent-context",
+        headers={
+            "Authorization": "Bearer " + token,
+            "Accept": "application/json",
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/128.0.0.0 Safari/537.36"
+            ),
+        },
+    )
+    with urllib.request.urlopen(req, timeout=60) as response:
+        body = json.loads(response.read().decode())
+    if not isinstance(body, dict):
+        raise SystemExit("Localmaxxing /api/agent-context returned an unexpected response")
+    return body
+
+
 def main() -> None:
     token = key()
     thirty_five = "--35b" in sys.argv
-    speed_name = "speed-test-35b-a3b.json" if thirty_five else "speed-test-code.json"
-    report_name = "REPORT-35b-a3b.md" if thirty_five else "REPORT.md"
-    meta_name = "report-meta-35b-a3b.json" if thirty_five else "report-meta.json"
+    long_context = "--long-context" in sys.argv
+    if thirty_five and long_context:
+        raise SystemExit("Choose only one profile: --35b or --long-context")
+    if long_context:
+        speed_name, report_name, meta_name = (
+            "speed-test-131k.json",
+            "REPORT-131k.md",
+            "report-meta-131k.json",
+        )
+    elif thirty_five:
+        speed_name, report_name, meta_name = (
+            "speed-test-35b-a3b.json",
+            "REPORT-35b-a3b.md",
+            "report-meta-35b-a3b.json",
+        )
+    else:
+        speed_name, report_name, meta_name = (
+            "speed-test-code.json",
+            "REPORT.md",
+            "report-meta.json",
+        )
     speed = json.loads((LMX / speed_name).read_text(encoding="utf-8"))
     # Catalog model page is Qwen/Qwen3.8-27B; keep Unsloth quant in the payload.
     if "--qwen-base" in sys.argv:
@@ -73,15 +111,31 @@ def main() -> None:
             "Qwen/Qwen3.6-35B-A3B" if thirty_five else "Qwen/Qwen3.8-27B"
         )
 
+    agent_context = get_agent_context(token)
+    print("Fetched Localmaxxing agent context; response fields:", ", ".join(sorted(agent_context)))
     print("payload", speed_name, "hfId", speed.get("hfId"))
     print("=== DRY-RUN speed-test ===")
     code, body = post("/api/speed-tests/dry-run", speed, token)
-    print(code, json.dumps(body, indent=2)[:2000])
+    print(code, json.dumps(body, indent=2)[:5000])
     if code >= 400 or (isinstance(body, dict) and body.get("valid") is False):
         raise SystemExit("dry-run failed")
 
     if "--dry-run-only" in sys.argv:
         return
+
+    verification = body.get("verification") if isinstance(body, dict) else None
+    if (
+        long_context
+        and isinstance(verification, dict)
+        and not verification.get("verified", False)
+        and "--submit-unverified" not in sys.argv
+    ):
+        issues = "; ".join(verification.get("issues", []))
+        raise SystemExit(
+            "Refusing to publish this long-context row as unverified. "
+            "Complete the required capture fields, or explicitly pass "
+            f"--submit-unverified. Verifier issues: {issues}"
+        )
 
     print("=== SUBMIT speed-test ===")
     code, body = post("/api/speed-tests", speed, token)

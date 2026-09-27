@@ -14,6 +14,12 @@ Posted 29 Aug 2026, Qwen3.6-35B-A3B 88k (status `APPROVED`):
 - Report `cmteqhagf0037n001gxswyf2g` on [unsloth/Qwen3.6-35B-A3B-GGUF](https://www.localmaxxing.com/en/models/unsloth/Qwen3.6-35B-A3B-GGUF)
 - Payload: [`speed-test-35b-a3b.json`](speed-test-35b-a3b.json) / [`REPORT-35b-a3b.md`](REPORT-35b-a3b.md)
 
+## Long-context draft (26 Sep 2026)
+
+Prepared but **not submitted**: [`speed-test-131k.json`](speed-test-131k.json) and [`REPORT-131k.md`](REPORT-131k.md). It reports the workload-specific 42.70 output tok/s and 497.83 prefill tok/s means at 129,000 actual prompt tokens, with 131,072 configured context. The report explains the synthetic retrieval method and comparison limits. Keep this distinct from the older short-prompt leaderboard entry. `submit.py` fetches the current API agent context, validates with the dry-run endpoint, then submits only when run without `--dry-run-only`.
+
+Dry-run checked 27 Sep 2026: schema is valid, but Localmaxxing marks this run **unverified** because the captured answer is 190 tokens (its verification minimum is 256), and the original capture lacks the required prompt hash/sample, full raw engine timing blob, and speculative draft/accepted-token counters. `submit.py --long-context` now refuses to publish this row while unverified unless `--submit-unverified` is explicitly supplied. Do not describe it as a verified leaderboard run.
+
 ## Repeat later
 
 ```powershell
@@ -22,6 +28,10 @@ python localmaxxing/submit.py --dry-run-only   # validate 27B payload
 python localmaxxing/submit.py                  # dry-run, then speed-test + report
 python localmaxxing/submit.py --35b --dry-run-only
 python localmaxxing/submit.py --35b            # Qwen3.6-35B-A3B 88k row
+python localmaxxing/submit.py --long-context --dry-run-only
+python localmaxxing/submit.py --long-context   # only submits if verifier passes
+# Explicitly allow the current unverified row only if you want that status:
+python localmaxxing/submit.py --long-context --submit-unverified
 ```
 
 Python’s default User-Agent is blocked by Cloudflare (403 / Error 1010). `submit.py` sends a browser UA. Rate limit is one speed-test write per minute.

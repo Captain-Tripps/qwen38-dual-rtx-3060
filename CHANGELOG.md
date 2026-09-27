@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-09-26
+
+- Re-tested Qwen3.8-27B on llama.cpp 0.4.1-dev (`b29c606e2`) at a configured **131,072-token context**.
+- Best tested profile: dual-GPU tensor split, q4_0 KV, ngram-mod + MTP n=3, batch 2048 / ubatch 512.
+- Reached **129,000 prompt tokens** (98.42% of configured context): mean **497.8 prompt tok/s**, **42.7 output tok/s**, and 3/3 exact canary recall on both runs.
+- Prompt-eval throughput fell 28.1% from 16.36k to 129k tokens. At 65.5k, ubatch 256 was ~6% slower than 512; MTP-only was effectively tied on prefill.
+- Added the long-context result record and a reproducible synthetic-retrieval harness. Synthetic recall is not a general model-quality claim.
+
 ## 2026-08-29
 
 - Locked **Qwen3.6-35B-A3B** at **88k** (90112): b10682 tensor + MTP, main and draft KV q4_0. **129.4 / 104.4** tok/s. 96k+MTP OOM; 96k without MTP loads.

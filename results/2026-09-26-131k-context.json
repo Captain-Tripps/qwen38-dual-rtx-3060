@@ -1,0 +1,210 @@
+{
+  "id": "2026-09-26-131k-long-context",
+  "date": "2026-09-26",
+  "title": "Qwen3.8-27B long-context prefill and recall on dual RTX 3060 12GB",
+  "hardware": {
+    "gpu": "2x NVIDIA GeForce RTX 3060",
+    "vram_mib_each": 12288,
+    "topology": "PCIe, no NVLink",
+    "cpu": "Intel Xeon E5-2690 v4",
+    "ram_gb": 64,
+    "os": "Ubuntu 24.04.4 LTS",
+    "driver": "580.173.02"
+  },
+  "model": {
+    "hf_id": "unsloth/Qwen3.8-27B-GGUF",
+    "file": "Qwen3.8-27B-UD-Q4_K_XL.gguf",
+    "quantization": "UD-Q4_K_XL",
+    "vision": false
+  },
+  "engine": {
+    "name": "llama.cpp",
+    "version": "0.4.1-dev",
+    "commit": "b29c606e2"
+  },
+  "winner_profile": {
+    "context_tokens": 131072,
+    "cache_type_k": "q4_0",
+    "cache_type_v": "q4_0",
+    "split_mode": "tensor",
+    "tensor_split": "1,1",
+    "n_gpu_layers": 99,
+    "batch_size": 2048,
+    "ubatch_size": 512,
+    "parallel": 1,
+    "flash_attention": true,
+    "reasoning": "off",
+    "spec_type": "ngram-mod,draft-mtp",
+    "spec_draft_n_max": 3,
+    "vram_used_mib_each_approx": 11141
+  },
+  "method": {
+    "endpoint": "/v1/chat/completions",
+    "input": "Deterministically generated varied synthetic operations notes, with exact canary facts placed near the beginning, middle, and end.",
+    "prompt_generator": "benchmarks/long_context_recall.py",
+    "seed_rule": "20260926 + target prompt size",
+    "prompt_sizes": "actual_prompt_tokens includes system and chat-template tokens; input length was verified from server usage.",
+    "cache_prompt": false,
+    "temperature": 0,
+    "max_tokens": 256,
+    "response_format": "json_object",
+    "warmup": "one discarded 12k-token prompt before each sweep",
+    "metrics": [
+      "llama-server timings.prompt_per_second",
+      "llama-server timings.predicted_per_second",
+      "request wall time"
+    ],
+    "recall_check": "exact id, queue_ms, checksum for early/middle/late canaries",
+    "overlap_policy": "discard a sample if another request overlaps; none overlapped",
+    "replicates": "one run per size, except 129000 tokens was repeated twice with identical prompt and output hashes"
+  },
+  "context_sweep": [
+    {
+      "target_prompt_tokens": 4096,
+      "actual_prompt_tokens": 4072,
+      "prompt_tps": 664.95,
+      "generated_tokens": 182,
+      "generation_tps": 77.53,
+      "wall_seconds": 10.599,
+      "finish_reason": "stop",
+      "recall_3_of_3": true,
+      "prompt_sha256": "4181d58c1970cd36855b56f15f69fc6c5a4f74ac60d29b62b7a811521bea97e3",
+      "output_sha256": "310f1971d98aa80242418f1dcb89b0c01ef82ce230735e4c31f37f3cc3948a98",
+      "overlap": false
+    },
+    {
+      "target_prompt_tokens": 16384,
+      "actual_prompt_tokens": 16360,
+      "prompt_tps": 692.61,
+      "generated_tokens": 182,
+      "generation_tps": 62.52,
+      "wall_seconds": 27.237,
+      "finish_reason": "stop",
+      "recall_3_of_3": true,
+      "prompt_sha256": "c5b8511db1d9b6aeb66cf860b98e1595f510a9c36be54e0fd149bdab9ecd7042",
+      "output_sha256": "82824e74ea1d8343022fa9ae0b382224e54972ae9432bce260393f4064a2ad8c",
+      "overlap": false
+    },
+    {
+      "target_prompt_tokens": 32768,
+      "actual_prompt_tokens": 32743,
+      "prompt_tps": 652.35,
+      "generated_tokens": 188,
+      "generation_tps": 57.02,
+      "wall_seconds": 57.358,
+      "finish_reason": "stop",
+      "recall_3_of_3": true,
+      "prompt_sha256": "786bee4f2361961c1abbfa2252299372ab3ab69798b4beab53ea317bf5608d0e",
+      "output_sha256": "68d3cead6a9cb4eefe8190768292a905ce22eb261d9d1b8ff14bb63ebc169a25",
+      "overlap": false
+    },
+    {
+      "target_prompt_tokens": 65536,
+      "actual_prompt_tokens": 65510,
+      "prompt_tps": 594.79,
+      "generated_tokens": 188,
+      "generation_tps": 52.81,
+      "wall_seconds": 114.686,
+      "finish_reason": "stop",
+      "recall_3_of_3": true,
+      "prompt_sha256": "52a7e5730a8dfbaec773f46641d1b0a3892aa65a0c383d4636ee1f45709c91e3",
+      "output_sha256": "fd2c8aa7ce1dc5e776e5eaec7b361bd768740dbba01bda1fcfda18224d0d528d",
+      "overlap": false
+    },
+    {
+      "target_prompt_tokens": 98304,
+      "actual_prompt_tokens": 98280,
+      "prompt_tps": 537.5,
+      "generated_tokens": 186,
+      "generation_tps": 45.09,
+      "wall_seconds": 188.638,
+      "finish_reason": "stop",
+      "recall_3_of_3": true,
+      "prompt_sha256": "d7d513dc0bc35482d9a634bc77aa9fa27d836bf9f710539c1cca2c7c25515d55",
+      "output_sha256": "331751890955d61d8101a08cae0dd4c59e8ee9f7a19466fd1995530c69bfb553",
+      "overlap": false
+    },
+    {
+      "target_prompt_tokens": 122880,
+      "actual_prompt_tokens": 122855,
+      "prompt_tps": 503.28,
+      "generated_tokens": 192,
+      "generation_tps": 43.85,
+      "wall_seconds": 251.946,
+      "finish_reason": "stop",
+      "recall_3_of_3": true,
+      "prompt_sha256": "6de5738240195c3bbf6408540ed2a3c8e7ca13729222ea87e2b6db51d9b01d0b",
+      "output_sha256": "6c37772b3a25ffe5ad196109aff7bb1d4a77aabca535e0aab910ac4bbe5779d8",
+      "overlap": false
+    },
+    {
+      "target_prompt_tokens": 129024,
+      "actual_prompt_tokens": 129000,
+      "prompt_tps": 496.61,
+      "generated_tokens": 190,
+      "generation_tps": 42.68,
+      "wall_seconds": 265.145,
+      "finish_reason": "stop",
+      "recall_3_of_3": true,
+      "prompt_sha256": "14f0cc547c0a295eba73b2c4e6f0593382de05dc51a7249864379b890eb8427f",
+      "output_sha256": "c43d547160f5f8deef84cd93c004451135f842f360b8598f8293db238826c175",
+      "overlap": false
+    }
+  ],
+  "near_limit_repeat_mean": {
+    "runs": 2,
+    "actual_prompt_tokens": 129000,
+    "prefill_tps_mean": 497.83,
+    "prefill_tps_min": 496.61,
+    "prefill_tps_max": 499.05,
+    "decode_tps_mean": 42.7,
+    "wall_seconds_mean": 264.592,
+    "wall_seconds_range": [
+      264.039,
+      265.145
+    ],
+    "recall": "3/3 on both runs",
+    "same_prompt_and_output_hash": true
+  },
+  "profile_comparison_at_65510_tokens": {
+    "same_prompt_hash": true,
+    "same_output_hash": true,
+    "variants": [
+      {
+        "profile": "ngram-mod,draft-mtp n=3, ubatch=512, batch=2048",
+        "prompt_tps": 594.79,
+        "generation_tps": 52.81,
+        "wall_seconds": 114.686,
+        "vram_used_mib_each_approx": 11141
+      },
+      {
+        "profile": "draft-mtp n=3, ubatch=512, batch=2048",
+        "prompt_tps": 593.47,
+        "generation_tps": 51.27,
+        "wall_seconds": 114.925,
+        "vram_used_mib_each_approx": 11135
+      },
+      {
+        "profile": "ngram-mod,draft-mtp n=3, ubatch=256, batch=2048",
+        "prompt_tps": 558.83,
+        "generation_tps": 52.02,
+        "wall_seconds": 121.789,
+        "vram_used_mib_each_approx": 10921
+      }
+    ],
+    "takeaway": "MTP-only had effectively identical prefill. ubatch=256 was about 6% slower in prefill and saved about 220 MiB per GPU."
+  },
+  "summary": {
+    "near_limit_prompt_tokens": 129000,
+    "near_limit_context_utilization_pct": 98.42,
+    "prefill_tps_drop_from_16360_tokens_pct": 28.12,
+    "prefill_tps_drop_from_4072_tokens_pct": 25.13,
+    "recall": "3/3 at every tested size",
+    "recommendation": "Keep ngram+MTP3, ubatch=512, batch=2048 for this system. The tested ubatch=256 alternative was slower."
+  },
+  "limitations": [
+    "Synthetic retrieval prompts are useful for repeatable context and recall measurements, not a substitute for a corpus of real user prompts.",
+    "One sample per size except the repeated 129k point and one-run 65k profile comparisons; other systems and content will differ.",
+    "Decode throughput here uses server timings with speculative decoding enabled; it is not a vanilla llama-bench result."
+  ]
+}

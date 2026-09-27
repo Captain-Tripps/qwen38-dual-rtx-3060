@@ -1,0 +1,40 @@
+{
+  "hfId": "unsloth/Qwen3.8-27B-GGUF",
+  "hardware": {
+    "hwClass": "DISCRETE_GPU",
+    "gpuName": "RTX 3060",
+    "gpuCount": 2,
+    "vramGb": 12,
+    "cpu": "Xeon E5-2690 v4",
+    "ramGb": 64,
+    "os": "Ubuntu 24.04",
+    "powerWatts": 340
+  },
+  "engineName": "llama.cpp",
+  "engineVersion": "0.4.1-dev",
+  "engineRepository": "https://github.com/ggml-org/llama.cpp",
+  "engineCommit": "b29c606e2",
+  "backend": "cuda",
+  "quantization": "UD-Q4_K_XL",
+  "tokSOut": 42.70,
+  "tokSPrefill": 497.83,
+  "promptTokens": 129000,
+  "outputTokens": 190,
+  "contextLength": 131072,
+  "notes": "Long-context synthetic retrieval benchmark: 129,000 actual prompt tokens, plus 190 generated tokens; 42.70 output tok/s is the mean of two runs. Both runs recalled 3/3 exact canaries and had identical prompt/output hashes. llama.cpp 0.4.1-dev b29c606e2, tensor split 1,1, q4_0 K/V, flash attention, ngram-mod + MTP3, batch 2048, ubatch 512. This is a workload-specific chat result with speculation enabled, not directly comparable to a short-prompt or no-spec llama-bench row.",
+  "engineFlags": {
+    "commandSnippet": "GGML_CUDA_ALLREDUCE=internal llama-server -m Qwen3.8-27B-UD-Q4_K_XL.gguf -ngl 99 --split-mode tensor --tensor-split 1,1 -c 131072 -ctk q4_0 -ctv q4_0 -np 1 -fa on --reasoning off --jinja --load-mode mmap -b 2048 -ub 512 --spec-type ngram-mod,draft-mtp --spec-draft-n-max 3",
+    "tensorParallel": 2,
+    "pipelineParallel": 1,
+    "splitMode": "tensor",
+    "gpuLayers": 99,
+    "kvCacheDtype": "q4_0",
+    "flashAttn": true,
+    "concurrency": 1,
+    "specDecoding": true,
+    "specMethod": "ngram-mod + draft-mtp",
+    "specNumTokens": 3,
+    "mtpEnabled": true,
+    "extraFlags": "--batch-size 2048 --ubatch-size 512 --spec-draft-n-max 3"
+  }
+}
