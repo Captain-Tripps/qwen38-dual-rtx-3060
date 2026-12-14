@@ -42,6 +42,10 @@ Synthetic operations notes with exact facts placed early, in the middle, and nea
 
 From 16.36k to 129k, prompt-eval throughput declined **28.1%**. All tested prompts completed without overlap or truncation. The test uses deterministic synthetic retrieval prompts, so recall here is a reproducibility check rather than a broad quality evaluation. The 65.5k profile comparison found MTP-only essentially tied on prefill; reducing ubatch from 512 to 256 was about 6% slower and saved ~220 MiB/card. Keep the current ngram+MTP3, ubatch-512 profile for this workload. Full details and limitations are in the result JSON.
 
+## Applied exercise: one prompt, one habitat (13 Dec 2026)
+
+Qwen4-35B-A3B abliterated UD-Q3_K_XL on a second dual-RTX-3060 box, thinking on. One prompt in, one self-contained HTML file out: **8,534 voxels, 727 fps synchronous capacity, 0 console errors**, at **1,317,565 tokens** over **~2 h** of agent pipeline. Writeup and the artifact: [`exercises/elephant-habitat.md`](exercises/elephant-habitat.md).
+
 ## Historical A/B (29 Aug 2026, 64k, no vision)
 
 Same prompts, thinking off, 256 max tokens. Metric: llama-server `timings.predicted_per_second`.

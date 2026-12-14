@@ -1,0 +1,73 @@
+{
+  "id": "2026-12-13-elephant-habitat",
+  "date": "2026-12-13",
+  "title": "Applied exercise: Qwen4-35B-A3B abliterated builds a voxel elephant habitat on dual RTX 3060 12GB",
+  "kind": "applied-exercise",
+  "hardware": {
+    "gpu": "2x NVIDIA GeForce RTX 3060",
+    "vram_mib_each": 12288,
+    "topology": "PCIe, no NVLink",
+    "cpu": "AMD Ryzen 7 9700X",
+    "ram_gb": 32,
+    "os": "Ubuntu 24.04.5 LTS",
+    "driver": "580.196.11"
+  },
+  "model": {
+    "name": "Qwen4-35B-A3B abliterated (SC117)",
+    "quantization": "UD-Q3_K_XL",
+    "shards": 2,
+    "vision": "mmproj on CPU"
+  },
+  "engine": {
+    "name": "llama.cpp",
+    "version": "master",
+    "commit": "d264076"
+  },
+  "profile": {
+    "context_tokens": 131072,
+    "cache_type_k": "q4_0",
+    "cache_type_v": "q4_0",
+    "flash_attention": true,
+    "split_mode": "tensor",
+    "tensor_split": "1,1",
+    "batch_size": 2048,
+    "ubatch_size": 512,
+    "reasoning": "on",
+    "reasoning_budget": 2048,
+    "spec_type": "draft-mtp,ngram-mod",
+    "spec_draft_n_max": 2,
+    "temp": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.0
+  },
+  "task": {
+    "writeup": "exercises/elephant-habitat.md",
+    "prompt": "verbatim in the writeup, under \"The prompt\"",
+    "deliverable": "one self-contained HTML file, Three.js from cdnjs, no build step"
+  },
+  "cost": {
+    "input_tokens": 926715,
+    "output_tokens": 390850,
+    "total_tokens": 1317565,
+    "cache_read_tokens_approx": 20700000,
+    "wall_time": "~2 h, brief to final commit",
+    "source": "agent session database, not server timings"
+  },
+  "result": {
+    "artifact": "exercises/elephant-habitat.html",
+    "voxels_baked": 8534,
+    "triangles": 216842,
+    "draw_calls": 1037,
+    "sync_fps": 727,
+    "per_frame_ms": 1.375,
+    "console_errors": 0,
+    "herd": "adult + calf, animated water / feed / shelter loop"
+  },
+  "post": "https://x.com/realjstaples/status/2132368559300870290",
+  "limitations": [
+    "One run, one prompt, one model. No baseline A/B.",
+    "sync_fps is synchronous scene capacity on this box, not a cross-machine promise.",
+    "Token totals and wall time cover the whole agent session, including planning, probes and fixes, not a single completion."
+  ]
+}
