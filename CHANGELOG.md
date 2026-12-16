@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-13
+
+- Applied exercise: one prompt (verbatim in `exercises/elephant-habitat.md`) run end to end on Qwen4-35B-A3B abliterated UD-Q3_K_XL on a second dual-RTX-3060 box. **1,317,565 tokens** over **~2 h** of agent pipeline produced one self-contained HTML file: 8,534 voxels, 216,842 triangles, 727 fps synchronous capacity, 0 console errors. Record: `results/2026-12-13-elephant-habitat.json`.
+
 ## 2026-09-26
 
 - Re-tested Qwen3.8-27B on llama.cpp 0.4.1-dev (`b29c606e2`) at a configured **131,072-token context**.

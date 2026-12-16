@@ -1,0 +1,1150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Elephant Rehabilitation Habitat - Voxel</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { overflow: hidden; background: #1a1a2e; font-family: system-ui, sans-serif; }
+    canvas { display: block; }
+    #info {
+      position: absolute; top: 20px; left: 20px;
+      color: #fff; background: rgba(0,0,0,0.7);
+      padding: 12px 16px; border-radius: 8px;
+      font-size: 13px; line-height: 1.5;
+    }
+    #info h1 { font-size: 16px; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <div id="info">
+    <h1>Elephant Rehab Habitat</h1>
+    Herd animates; drag to orbit, scroll to zoom
+  </div>
+  <script type="module">
+    import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.187.0/three.module.min.js';
+
+    // ============ Constants ============
+    // Voxel unit = 1 Three.js unit ~= 0.7 m. Adult elephant shoulder ~= 4.7 voxels (~3.3 m).
+    const YARD = 30;          // yard half-extent in voxels
+    const YARD_TOP = 0.5;     // top surface of the dirt floor layer
+    const PATH_W = 4;         // accessible path width in voxels (~2.8 m)
+
+    // Water-zone footprints (defined before terrain so the dirt floor skips them)
+    const POND = { x0: -25, x1: -10, z0: -25, z1: -12 };
+    const WALL = { cx: 0, cz: -2, r: 4.5 };   // mud wallow
+    const inPond = (x, z) => x >= POND.x0 && x <= POND.x1 && z >= POND.z0 && z <= POND.z1;
+    const inWallow = (x, z) => Math.hypot(x - WALL.cx, z - WALL.cz) <= WALL.r;
+
+    // ============ Scene ============
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87CEEB);
+    scene.fog = new THREE.Fog(0x87CEEB, 120, 300);
+
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    // ============ Lighting ============
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+    dirLight.position.set(40, 60, 30);
+    dirLight.castShadow = true;
+    dirLight.shadow.camera.left = -70;
+    dirLight.shadow.camera.right = 70;
+    dirLight.shadow.camera.top = 70;
+    dirLight.shadow.camera.bottom = -70;
+    dirLight.shadow.camera.far = 200;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    const fillLight = new THREE.DirectionalLight(0x8899ff, 0.25);
+    fillLight.position.set(-30, 40, -30);
+    scene.add(fillLight);
+
+    // ============ Material registry ============
+    const lam = (color, extra = {}) =>
+      new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra });
+
+    const M = {
+      grass:       lam(0x5D8A3C),
+      dirt:        lam(0x8B7355),
+      path:        lam(0xC4A882),
+      stone:       lam(0x696969),
+      rock:        lam(0x7d7d78),
+      wood:        lam(0x8B4513),
+      thatch:      lam(0xD2B48C),
+      water:       lam(0x4A90D9, { transparent: true, opacity: 0.85 }),
+      waterDeep:   lam(0x2E5FA3),
+      mud:         lam(0x5C4A2F),
+      elephant:    lam(0x8A8A92),
+      elephantDark:lam(0x63636B),
+      tusk:        lam(0xE8E4D8),
+      fence:       lam(0x654321),
+      trunk:       lam(0x5C4033),
+      leaf:        lam(0x3D7B3D),
+      leafDark:    lam(0x2E5D2E),
+      groundCover: lam(0x4F7A33),
+      metal:       lam(0x9AA0A8),
+      sign:        lam(0xB08040),
+      sand:        lam(0xD9C79A),
+      dust:        lam(0xBFB39A, { transparent: true, opacity: 0.7 }),
+    };
+
+    // ============ Voxel batch system ============
+    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const VOX = [];
+    const vox = (x, y, z, mat, s = 1) => VOX.push({ x, y, z, mat, s });
+
+    let bakedTotal = 0;
+    const bakedMeshes = {};   // mat -> InstancedMesh (for Task 7 animation lookups)
+
+    function bakeVoxels() {
+      const byMat = {};
+      for (const v of VOX) (byMat[v.mat] ||= []).push(v);
+      const m4 = new THREE.Matrix4();
+      for (const [mat, list] of Object.entries(byMat)) {
+        const mesh = new THREE.InstancedMesh(boxGeo, M[mat], list.length);
+        list.forEach((v, i) => {
+          m4.makeScale(v.s, v.s, v.s);
+          m4.setPosition(v.x, v.y, v.z);
+          mesh.setMatrixAt(i, m4);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.name = 'voxels:' + mat;
+        scene.add(mesh);
+        bakedMeshes[mat] = mesh;
+        bakedTotal += list.length;
+      }
+      VOX.length = 0;
+    }
+
+    // ============ Terrain ============
+    function buildTerrain() {
+      // Grass plain beyond the yard
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), M.grass);
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -0.01;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      // Dirt floor layer under the yard interior so paths sit on solid ground.
+      // Voxels centered at y=0 span -0.5..0.5 -> yard floor top at YARD_TOP.
+      // The pond and wallow footprints are skipped here; their generators fill them.
+      for (let x = -YARD; x <= YARD; x++) {
+        for (let z = -YARD; z <= YARD; z++) {
+          if (inPond(x, z) || inWallow(x, z)) continue;
+          vox(x, 0, z, 'dirt');
+        }
+      }
+    }
+
+    // ============ Water zone ============
+    // Surface voxels registered for the ripple animation (Task 7). Entries carry
+    // their material so the post-bake index map can find the right InstancedMesh.
+    const WATER_SURFACES = [];
+    const regSurf = (x, y, z, mat, amp) =>
+      WATER_SURFACES.push({ x, y, z, mat, amp, phase: ((x * 7 + z * 13) % 628) / 100 });
+
+    function buildWater() {
+      // Pond basin: deep column + a transparent surface layer just below yard level.
+      for (let x = POND.x0; x <= POND.x1; x++) {
+        for (let z = POND.z0; z <= POND.z1; z++) {
+          vox(x, -0.7, z, 'waterDeep', 1);            // deep body
+          vox(x, 0.15, z, 'water', 0.98);             // surface
+          regSurf(x, 0.15, z, 'water', 0.06);
+        }
+      }
+      // Stone rim ring around the basin, sitting on the yard floor as a low curb.
+      for (let x = POND.x0 - 1; x <= POND.x1 + 1; x++) {
+        vox(x, 0.6, POND.z0 - 1, 'stone', 0.9);
+        vox(x, 0.6, POND.z1 + 1, 'stone', 0.9);
+      }
+      for (let z = POND.z0 - 1; z <= POND.z1 + 1; z++) {
+        vox(POND.x0 - 1, 0.6, z, 'stone', 0.9);
+        vox(POND.x1 + 1, 0.6, z, 'stone', 0.9);
+      }
+    }
+
+    function buildMudWallow() {
+      // Sunken mud pit with a sloped entry from the +Z (south) side.
+      for (let x = Math.ceil(WALL.cx - WALL.r); x <= Math.floor(WALL.cx + WALL.r); x++) {
+        for (let z = Math.ceil(WALL.cz - WALL.r); z <= Math.floor(WALL.cz + WALL.r); z++) {
+          const d = Math.hypot(x - WALL.cx, z - WALL.cz);
+          if (d > WALL.r) continue;
+          // Mud surface sits lower than the pond (y=0.05); deeper toward the center.
+          vox(x, -0.1, z, 'mud', 0.98);
+          regSurf(x, -0.1, z, 'mud', 0.03);
+          // Sloped entry: raised mud lip on the +Z rim, clear of the entry path
+          // (path covers x -1..2, z >= 2; the ramp lip sits at x -4..-2 so the
+          // walker's lane stays flat).
+          const edge = WALL.r - d;                    // 0 at rim, grows inward
+          if (z >= WALL.cz + 2 && edge < 2.2 && x <= -2) {
+            vox(x, 0.25, z, 'mud', 0.9);              // raised lip near the entry
+          }
+        }
+      }
+      // Dirt rim + a few splash lumps around the pit.
+      for (let a = 0; a < 28; a++) {
+        const ang = (a / 28) * Math.PI * 2;
+        const rx = Math.round(WALL.cx + Math.cos(ang) * (WALL.r + 0.6));
+        const rz = Math.round(WALL.cz + Math.sin(ang) * (WALL.r + 0.6));
+        if (inPond(rx, rz)) continue;
+        vox(rx, 0.35, rz, 'dirt', 0.85);
+        if (a % 7 === 0) vox(rx, 0.7, rz, 'mud', 0.5); // splash
+      }
+    }
+
+    function buildDrainage() {
+      // 1-voxel sunken stone channel: pond outlet -> yard, joining the SE run.
+      const chan = (x, z) => vox(x, 0.02, z, 'stone', 0.8);
+      // Pond SE corner east, then south toward the open ground.
+      let px = POND.x1, pz = POND.z1;
+      while (px < 6) {
+        px++;
+        chan(px, pz);
+      }
+      while (pz < 8) {
+        pz++;
+        chan(px, pz);
+      }
+      // Open ground east to the southeast corner soak-away.
+      let sx = px, sz = pz;
+      while (sx < YARD - 4) { sx++; chan(sx, sz); }
+      // Soak-away depression: a sand-filled pit in the SE corner.
+      for (let dx = -2; dx <= 2; dx++) {
+        for (let dz = -2; dz <= 2; dz++) {
+          if (Math.hypot(dx, dz) > 2.2) continue;
+          vox(YARD - 4 + dx, 0.1, YARD - 4 + dz, 'sand', 0.9);
+        }
+      }
+    }
+
+    // ============ Path network ============
+    // Width-4 paths as axis-aligned segments; each segment endpoint starts a
+    // PATH_W x PATH_W block, so corners stay filled. Segments chosen so every
+    // pair is either collinear-overlapping or touching (no gaps, no diagonals).
+    const PATH_SEGS = [
+      [[0, 28], [0, 12]],     // gate spur (south fence to the trunk junction)
+      [[0, 10], [-12, 10]],   // trunk west
+      [[0, 10], [0, 2]],      // trunk south to the wallow rim
+      [[-12, 10], [-12, -11]],// west run down beside the pond, to the hook
+      [[-12, -10], [-17, -10]],// hook west to the pond-edge path
+      [[-17, -10], [-17, 12]],// pond-edge path (WATER_SPOT on it)
+      [[-17, 12], [0, 12]],   // north connector back to the junction
+      [[0, -9], [12, -9]],    // wallow -> shelter run
+      [[12, -16], [12, -9]],  // shelter frontage
+      [[12, -9], [18, -9]],   // east stub toward feeding
+      [[18, -9], [18, 16]],   // feeding frontage (passes the troughs)
+      [[18, 16], [12, 16]],   // return leg west
+      [[12, 16], [12, 12]],   // return leg down to the trunk
+      [[12, 12], [0, 12]],    // trunk east half back to the junction
+    ];
+    const FEED_SPOTS = [[15, 4], [15, 7], [15, 10]];  // in front of the troughs, off the platform
+    const WALLOW_SPOT = [0, 2];      // south rim of the wallow
+    const SHADE_SPOT = [16, -16];    // under the shelter roof
+    const WATER_SPOT = [-17, -10];   // pond edge, on the pond-edge path
+
+    function buildPaths() {
+      const put = (x, z) => vox(x, YARD_TOP + 0.02, z, 'path', 0.9);
+      for (const [[x0, z0], [x1, z1]] of PATH_SEGS) {
+        const dx = Math.sign(x1 - x0), dz = Math.sign(z1 - z0);
+        let x = x0, z = z0;
+        for (;;) {
+          for (let a = 0; a < PATH_W; a++)
+            for (let b = 0; b < PATH_W; b++)
+              put(dx !== 0 ? x - a * dx : x + a - 1,
+                  dz !== 0 ? z - b * dz : z + b - 1);
+          if (x === x1 && z === z1) break;
+          if (x !== x1) x += dx; else z += dz;
+        }
+      }
+    }
+
+    // ============ Feeding area ============
+    function buildFeeding() {
+      // Stone platform east of the frontage path; elephants feed from its west edge.
+      for (let x = 15; x <= 21; x++)
+        for (let z = 2; z <= 12; z++)
+          vox(x, YARD_TOP + 0.2, z, 'stone', 0.95);
+      // Three open-topped troughs (walls only, hollow) with browse fill
+      for (const tz of [4, 7, 10]) {
+        for (let x = 18; x <= 21; x++) {
+          for (let z = tz - 1; z <= tz + 1; z++) {
+            const wall = x === 18 || x === 21 || z === tz - 1 || z === tz + 1;
+            if (wall) vox(x, YARD_TOP + 0.8, z, 'wood', 0.9);
+            else vox(x, YARD_TOP + 0.6, z, 'leaf', 0.7); // browse
+          }
+        }
+      }
+    }
+
+    // ============ Shelter ============
+    function buildShelter() {
+      const cx = SHADE_SPOT[0], cz = SHADE_SPOT[1];
+      // Four corner posts (8 high: 7 would leave a visible gap under the roof
+      // slope, which sits at y~8.2 above the post ring).
+      for (const dx of [-7, 7]) for (const dz of [-5, 5])
+        for (let k = 0; k < 8; k++) vox(cx + dx, YARD_TOP + 0.5 + k, cz + dz, 'wood');
+      // Pitched thatch roof: two sloping slabs meeting at the ridge (z = cz),
+      // ridge ~2 voxels above the eaves. Half-width 9 along x.
+      for (const side of [-1, 1]) {
+        for (let dx = -9; dx <= 9; dx++) {
+          for (let dz = 1; dz <= 7; dz++) {
+            const y = YARD_TOP + 7.5 + (7 - dz) * 0.35;  // rises toward the ridge
+            vox(cx + dx, y, cz + side * dz, 'thatch', 1.02);
+          }
+        }
+      }
+      // Ridge beam
+      for (let dx = -9; dx <= 9; dx++) vox(cx + dx, YARD_TOP + 10, cz, 'wood');
+      // Hanging feed bundles under the roof
+      for (const bx of [-4, 0, 4]) {
+        vox(cx + bx, YARD_TOP + 3.5, cz - 2, 'trunk', 0.8);
+        vox(cx + bx, YARD_TOP + 2.8, cz - 2, 'trunk', 0.7);
+      }
+    }
+
+    // ============ Resource loop (elephant walkers) ============
+    // Ordered waypoints following PATH_SEGS; each segment is <= 6 voxels.
+    // Loop: gate -> junction -> pond edge -> wallow rim -> shelter -> feeding
+    // -> back to the junction and toward the gate.
+    const PATH_WAYPOINTS = [
+      [0, 28], [0, 24], [0, 20], [0, 16], [0, 12],        // gate spur
+      [-4, 12], [-8, 12], [-12, 12], [-17, 12],           // west to the pond approach
+      [-17, 8], [-17, 4], [-17, 0], [-17, -4], [-17, -10],// pond edge (WATER_SPOT)
+      [-14, -10], [-10, -10], [-6, -10], [-2, -10],       // east along the shelter run
+      [2, -10], [6, -10], [10, -10], [12, -10],           // to the shelter frontage
+      [12, -13], [12, -16],                               // down to the shelter (SHADE_SPOT)
+      [15, -13], [18, -10], [18, -6], [18, -2], [18, 2],  // feeding frontage
+      [18, 6], [18, 10], [18, 14],                        // to the feed spots (FEED_SPOTS)
+      [18, 16], [14, 16], [12, 16], [12, 13], [12, 12],   // return leg west
+      [8, 12], [4, 12], [0, 12],                          // back to the junction
+      [0, 16], [0, 20],                                   // back toward the gate
+    ];
+
+    // ============ Enrichment ============
+    // All placements checked against PATH_SEGS coverage (>= 2 voxels off path
+    // voxels) and structure footprints. Ground here is the flat dirt floor.
+    function buildEnrichment() {
+      // Three scratch posts near the shelter (east side, under the roof's shade;
+      // nearest path is the feeding frontage at x 17..20, so x >= 22 keeps >= 2 clear).
+      for (const [sx, sz] of [[22, -16], [23, -18], [22, -20]]) {
+        for (let k = 0; k < 2; k++) vox(sx, YARD_TOP + 0.5 + k, sz, 'wood');
+        vox(sx + 1, YARD_TOP + 1.0, sz, 'trunk', 0.55);   // rub mark
+        vox(sx, YARD_TOP + 1.0, sz + 1, 'trunk', 0.55);
+      }
+      // Two log piles west of the yard (clear of the west run at x -13..-10 and
+      // the pond-edge path at x -18..-15; stacked wood with alternating orientation).
+      const logPile = (cx, cz) => {
+        for (let i = -1; i <= 1; i++) vox(cx + i, YARD_TOP + 0.5, cz, 'wood', 0.9);
+        for (let i = -1; i <= 1; i++) vox(cx, YARD_TOP + 1.5, cz + i, 'wood', 0.9);
+        vox(cx - 1, YARD_TOP + 2.5, cz, 'wood', 0.9);
+        vox(cx + 1, YARD_TOP + 2.5, cz, 'wood', 0.9);
+      };
+      logPile(-22, 2);
+      logPile(-25, 8);
+      // Scent-dig station near the pond: stone ring around a sunken dirt bowl
+      // with leaf scatter. South of the pond rim (rim at z=-11), west of the
+      // west run (x -13..-10) -> x=-21, z=-6.
+      const digX = -21, digZ = -6;
+      for (let a = 0; a < 12; a++) {
+        const ang = (a / 12) * Math.PI * 2;
+        vox(digX + Math.round(Math.cos(ang) * 2), YARD_TOP + 0.4,
+            digZ + Math.round(Math.sin(ang) * 2), 'stone', 0.8);
+      }
+      vox(digX, YARD_TOP - 0.2, digZ, 'dirt', 0.95);          // sunken bowl floor
+      vox(digX + 1, YARD_TOP - 0.2, digZ, 'dirt', 0.9);
+      vox(digX, YARD_TOP - 0.2, digZ + 1, 'dirt', 0.9);
+      vox(digX + 1, YARD_TOP + 0.3, digZ, 'leaf', 0.6);       // leaf scatter
+      vox(digX, YARD_TOP + 0.2, digZ + 1, 'leafDark', 0.5);
+      // One large metal ball (2-voxel sphere approximation) in the open
+      // center-south, clear of the gate spur (x -1..2) and the trunk paths.
+      const bx = 7, bz = 20;
+      vox(bx, YARD_TOP + 0.9, bz, 'metal', 1.7);
+      vox(bx, YARD_TOP + 2.0, bz, 'metal', 1.1);
+    }
+
+    // ============ Caretaker station (outside the SE fence corner) ============
+    // NOTE: the plan says "(24,24)" but the fence is at +-30, so (24,24) is
+    // inside; the probe requires "clearly outside the fence", so the cluster
+    // sits just beyond the SE corner around (36,36). The hut door faces the
+    // gate gap (-x / -z direction). Grass ground outside the fence: base y=0.
+    function buildCaretakerStation() {
+      const mark = VOX.length;                  // for the outside-fence probe check
+      const hutX = 33, hutZ = 33;                 // hut footprint x 33..38, z 33..37
+      for (let x = hutX; x <= hutX + 5; x++) {
+        for (let z = hutZ; z <= hutZ + 4; z++) {
+          const wall = x === hutX || x === hutX + 5 || z === hutZ || z === hutZ + 4;
+          if (!wall) continue;
+          for (let k = 0; k < 4; k++) {
+            // Door gap on the west wall (faces the gate), 2 voxels tall.
+            if (x === hutX && z === hutZ + 2 && k < 2) continue;
+            vox(x, 0.5 + k, z, 'wood');
+          }
+        }
+      }
+      // Thatch roof: pitched gable so the hut reads as a hut, distinct from the
+      // flat bay canopy. Eave rows at y=4.4 overlap the 4-high walls (top 4.0);
+      // rows rise toward the ridge at z=hutZ+2, y=6.4 (ridge beam spans the roof).
+      for (const side of [-1, 1]) {
+        for (let x = hutX; x <= hutX + 5; x++) {
+          for (let dz = 0; dz <= 3; dz++) {
+            const y = 6.2 - dz * 0.6;               // falls away from the ridge
+            vox(x, y, hutZ + 2 + side * (dz + 1), 'thatch', 1.02);
+          }
+        }
+      }
+      for (let x = hutX - 1; x <= hutX + 6; x++) vox(x, 6.4, hutZ + 2, 'wood');
+      // Open vehicle bay south of the hut: 4 posts + flat thatch canopy, set
+      // back 2 voxels from the hut's roof eave so the two structures read apart.
+      for (const [px, pz] of [[33, 42], [38, 42], [33, 47], [38, 47]])
+        for (let k = 0; k < 4; k++) vox(px, 0.5 + k, pz, 'wood');
+      for (let x = 32; x <= 39; x++)
+        for (let z = 41; z <= 48; z++) vox(x, 4.4, z, 'thatch', 1.02);
+      // Voxel truck/buggy (~5 long) under the canopy.
+      for (let z = 43; z <= 47; z++) vox(35.5, 1.0, z, 'metal', 0.8);   // chassis
+      for (let z = 43; z <= 45; z++) vox(35.5, 1.8, z, 'wood', 0.9);    // bed
+      vox(35.5, 2.4, 47, 'metal', 0.9);                                  // cab
+      for (const [wx, wz] of [[34.8, 43.5], [36.2, 43.5], [34.8, 46.5], [36.2, 46.5]])
+        vox(wx, 0.4, wz, 'metal', 0.5);                                  // wheels
+      // Water tank: metal 2x2x3 stack on a stone pad, west of the hut.
+      for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) {
+        vox(30 + dx, 0.5, 35 + dz, 'stone', 0.95);                      // pad
+        for (let k = 0; k < 3; k++) vox(30 + dx, 1.5 + k, 35 + dz, 'metal');
+      }
+      // Signboard beside the gate (just outside the fence line, east of the
+      // gate post at x=6): post + a 1x2 board that reads as a board, no text.
+      vox(9, 1.0, 31, 'wood');
+      vox(9, 2.0, 31, 'wood');
+      vox(9, 3.0, 31, 'sign', 1.1);
+      vox(9, 4.0, 31, 'sign', 1.1);
+      // Expose the real bbox of everything this generator stamped, so the
+      // probe can verify "clearly outside the fence" from geometry, not constants.
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (let i = mark; i < VOX.length; i++) {
+        const v = VOX[i];
+        minX = Math.min(minX, v.x); maxX = Math.max(maxX, v.x);
+        minZ = Math.min(minZ, v.z); maxZ = Math.max(maxZ, v.z);
+      }
+      window.CARETAKER_BBOX = { minX, maxX, minZ, maxZ, count: VOX.length - mark };
+    }
+
+    // ============ Vegetation & rocks ============
+    // Vegetation avoids path voxels and structure footprints. Path clearance is
+    // measured against the PATH_WAYPOINTS polyline (the path centers), per the
+    // plan's ">= 5 voxels from path centers" rule for trees.
+    const SOLID_FOOTPRINT = new Set();
+    const fpRect = (x0, x1, z0, z1) => {
+      for (let x = x0; x <= x1; x++)
+        for (let z = z0; z <= z1; z++) SOLID_FOOTPRINT.add(x + ',' + z);
+    };
+    const inFootprint = (x, z) => SOLID_FOOTPRINT.has(x + ',' + z);
+    // Distance from (x,z) to the nearest point on the waypoint polyline.
+    function distToPathCenter(x, z) {
+      let best = Infinity;
+      for (let i = 0; i + 1 < PATH_WAYPOINTS.length; i++) {
+        const ax = PATH_WAYPOINTS[i][0], az = PATH_WAYPOINTS[i][1];
+        const bx = PATH_WAYPOINTS[i + 1][0], bz = PATH_WAYPOINTS[i + 1][1];
+        const dx = bx - ax, dz = bz - az;
+        const L2 = dx * dx + dz * dz || 1;
+        let t = ((x - ax) * dx + (z - az) * dz) / L2;
+        t = Math.max(0, Math.min(1, t));
+        best = Math.min(best, Math.hypot(x - (ax + dx * t), z - (az + dz * t)));
+      }
+      return best;
+    }
+    // Seeded LCG so every reload scatters identically.
+    let vegSeed = 987654321;
+    const vegRnd = () => (vegSeed = (vegSeed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+
+    function buildVegetation() {
+      // Footprints: pond + rim, feeding platform, shelter roof + margin,
+      // caretaker station, wallow ring, drainage channels.
+      fpRect(POND.x0 - 1, POND.x1 + 1, POND.z0 - 1, POND.z1 + 1);
+      fpRect(14, 22, 1, 13);
+      fpRect(6, 26, -24, -8);
+      fpRect(29, 40, 30, 50);
+      for (let a = 0; a < 64; a++) {
+        const ang = (a / 64) * Math.PI * 2;
+        SOLID_FOOTPRINT.add(Math.round(WALL.cx + Math.cos(ang) * (WALL.r + 1)) + ',' +
+                            Math.round(WALL.cz + Math.sin(ang) * (WALL.r + 1)));
+      }
+      for (let x = POND.x1; x <= 6; x++) SOLID_FOOTPRINT.add(x + ',-12');
+      for (let z = -11; z <= 8; z++) SOLID_FOOTPRINT.add('6,' + z);
+      for (let x = 7; x <= 26; x++) SOLID_FOOTPRINT.add(x + ',8');
+
+      // Layer 1: ground-cover tufts (deterministic scatter, off paths + solids).
+      let tufts = 0;
+      for (let i = 0; i < 4000 && tufts < 150; i++) {
+        const x = -28 + Math.floor(vegRnd() * 57);
+        const z = -28 + Math.floor(vegRnd() * 57);
+        if (inFootprint(x, z) || distToPathCenter(x, z) < 2.5) continue;
+        vox(x, YARD_TOP + 0.25, z, 'groundCover', 0.7);
+        tufts++;
+      }
+      // Layer 2: shrubs - 2-3 voxel leafDark blobs at ~20 spots.
+      let shrubs = 0;
+      for (let i = 0; i < 6000 && shrubs < 20; i++) {
+        const x = -27 + Math.floor(vegRnd() * 55);
+        const z = -27 + Math.floor(vegRnd() * 55);
+        if (inFootprint(x, z) || distToPathCenter(x, z) < 3) continue;
+        const h = 2 + Math.floor(vegRnd() * 2);
+        vox(x, YARD_TOP + 0.5, z, 'leafDark', 0.9);
+        if (h > 1) vox(x, YARD_TOP + 1.3, z, 'leafDark', 0.75);
+        if (h > 2) vox(x + (vegRnd() < 0.5 ? 1 : 0), YARD_TOP + 0.5, z, 'leafDark', 0.8);
+        shrubs++;
+      }
+      // Layer 3: canopy trees - trunk 3-5 high + irregular 14-voxel leaf blob.
+      // Hand-placed in open ground; each asserted >= 5 from path centers and
+      // >= 8 from the shelter roof edge (x 7..25, z -23..-9).
+      const trees = [
+        [-24, 20, 4], [-17, 25, 5], [24, 22, 4], [19, 26, 5],
+        [-28, -20, 4], [28, -1, 5], [-8, 26, 4],
+      ];
+      const canopy = [
+        [0, 1, 0], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1],
+        [1, 1, 1], [-1, 1, -1], [1, 1, -1], [-1, 1, 1],
+        [0, 2, 0], [1, 2, 0], [-1, 2, 0], [0, 2, 1], [0, 2, -1],
+      ];
+      for (const [tx, tz, th] of trees) {
+        for (let k = 0; k < th; k++) vox(tx, YARD_TOP + 0.5 + k, tz, 'trunk');
+        for (const [dx, dy, dz] of canopy)
+          vox(tx + dx, YARD_TOP + th + dy, tz + dz,
+              ((dx + dy + dz) & 1) ? 'leaf' : 'leafDark');
+      }
+      // Probe stats: real clearances, not restated constants.
+      let minPathClear = Infinity, minShelterClear = Infinity;
+      for (const [tx, tz] of trees) {
+        minPathClear = Math.min(minPathClear, distToPathCenter(tx, tz));
+        // distance from tree cell to the shelter roof rectangle (x 7..25, z -23..-9)
+        const dxr = Math.max(7 - tx, 0, tx - 25);
+        const dzr = Math.max(-23 - tz, 0, tz + 9);
+        minShelterClear = Math.min(minShelterClear, Math.hypot(dxr, dzr));
+      }
+      window.VEG_STATS = { tufts, shrubs, trees: trees.length,
+                           minPathClear, minShelterClear };
+    }
+
+    function buildRocks() {
+      // Rock outcrops: 3-6 rock voxels at varied scales, near the pond and
+      // along the west fence. Placement checked against the footprint set is
+      // not needed here (hand-placed on bare dirt), but paths stay clear.
+      const outcrop = (cx, cz) => {
+        const n = 3 + Math.floor(vegRnd() * 4);
+        for (let i = 0; i < n; i++) {
+          const ox = cx + Math.floor(vegRnd() * 3) - 1;
+          const oz = cz + Math.floor(vegRnd() * 3) - 1;
+          vox(ox, YARD_TOP + 0.3 + vegRnd() * 0.4, oz, 'rock', 0.7 + vegRnd() * 0.7);
+        }
+      };
+      outcrop(-22, -16);      // near the pond SW
+      outcrop(-14, -20);      // near the pond N rim
+      outcrop(-27, 12);       // along the west fence
+      // Flat rock slab beside the wallow: mud-splash pad.
+      let slab = 0;
+      for (let dx = -1; dx <= 1; dx++)
+        for (let dz = -1; dz <= 1; dz++)
+          if (Math.hypot(dx, dz) <= 1.2) {
+            vox(4 + dx, YARD_TOP + 0.15, 3 + dz, 'rock', 0.95);
+            slab++;
+          }
+      window.ROCK_STATS = { outcrops: 3, slabVoxels: slab };
+    }
+
+    // ============ Elephants (parametric generator) ============
+    // Proportions ported from the v1 file (baseline commit): barrel torso
+    // dz -5..2, head dz 3..5, trunk chain, ear fans, four leg columns.
+    // Every animated part lives in its own pivot Group whose children hang
+    // relative to the pivot, so Task 7 can swing legs at the hip, sway the
+    // trunk at its head attach point and flick the tail at the rump without
+    // touching the baked voxel batches.
+    function buildElephant({ scale = 1 } = {}) {
+      const S = 0.7 * scale;                 // world size of one design unit
+      const group = new THREE.Group();
+      group.name = 'elephant';
+      const body = new THREE.Group();        // static torso/head/etc.
+      group.add(body);
+
+      const addVox = (parent, ux, uy, uz, mat, sc = 0.9) => {
+        const m = new THREE.Mesh(boxGeo, mat);
+        m.position.set(ux * S, uy * S, uz * S);
+        m.scale.set(sc, sc, sc);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        parent.add(m);
+        return m;
+      };
+      // Pivot group at design-unit position P; children use P-relative units.
+      const pivotAt = (P) => {
+        const g = new THREE.Group();
+        g.position.set(P[0] * S, P[1] * S, P[2] * S);
+        group.add(g);
+        return g;
+      };
+
+      const E = M.elephant, ED = M.elephantDark;
+
+      // --- Barrel torso, full blocky mass (tapered front/rear/top) ---
+      for (let dz = -5; dz <= 2; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          for (let dy = 2; dy <= 6; dy++) {
+            if ((dz === -5 || dz === 2) && Math.abs(dx) === 2) continue;
+            if (dy === 2 && Math.abs(dx) === 2) continue;   // narrower belly
+            if (dy === 6 && Math.abs(dx) === 2) continue;   // rounded top
+            const mat = (dy <= 3 && dz > -3 && dz < 1 && Math.abs(dx) < 2) ? ED : E;
+            addVox(body, dx, dy, dz, mat);
+          }
+        }
+      }
+      // Neck/shoulder hump
+      for (let dx = -1; dx <= 1; dx++) {
+        addVox(body, dx, 7, 1, E);
+        addVox(body, dx, 7, 0, E);
+      }
+      // Head: blocky, set forward and slightly below shoulder
+      for (let dz = 3; dz <= 5; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = 3; dy <= 6; dy++) {
+            if (dy === 6 && Math.abs(dx) === 1 && dz > 3) continue;  // sloped top
+            addVox(body, dx, dy, dz, E);
+          }
+        }
+      }
+      addVox(body, 0, 7, 4, E, 1.0);            // forehead dome
+      addVox(body, 0, 6.5, 5, E, 0.8);
+      // Eyes
+      addVox(body, -0.8, 5.5, 5.2, ED, 0.22);
+      addVox(body, 0.8, 5.5, 5.2, ED, 0.22);
+      // Tusks (static, attached to the head)
+      addVox(body, -1.2, 2.8, 6.0, M.tusk, 0.4);
+      addVox(body, -1.5, 2.3, 6.6, M.tusk, 0.3);
+      addVox(body, 1.2, 2.8, 6.0, M.tusk, 0.4);
+      addVox(body, 1.5, 2.3, 6.6, M.tusk, 0.3);
+
+      // --- Trunk: pivot at the head-attach point, children descend ---
+      const trunk = pivotAt([0, 3, 5.5]);
+      const trunkPts = [
+        [0, 3, 5.8], [0, 2.2, 6.2], [0, 1.5, 6.6], [0, 0.9, 6.9],
+        [0, 0.4, 7.3], [0.2, 0.2, 7.7], [0.5, 0.25, 8.0],
+      ];
+      trunkPts.forEach(([tx, ty, tz], i) => {
+        addVox(trunk, tx - 0, ty - 3, tz - 5.5, E, 0.75 - i * 0.06);
+      });
+
+      // --- Tail: pivot at the rump attach ---
+      const tail = pivotAt([0, 4.5, -5.2]);
+      addVox(tail, 0, 0, -0.3, E, 0.35);
+      addVox(tail, 0, -0.5, -0.6, E, 0.3);
+      addVox(tail, 0, -1.0, -0.8, ED, 0.4);
+
+      // --- Ears: large flat fans, pivots at the head sides ---
+      const ears = {};
+      for (const [side, key] of [[-1, 'earL'], [1, 'earR']]) {
+        const ear = pivotAt([side * 1.8, 4.5, 3.5]);
+        for (let dy = 2; dy <= 6; dy++) {
+          const ext = (dy >= 3 && dy <= 5) ? 3 : 2;
+          for (let dw = 0; dw < ext; dw++) {
+            addVox(ear, side * dw * 0.65, dy - 4.5, -dw * 0.3,
+              (dy === 4 && dw === 1) ? ED : E, 0.85);
+          }
+        }
+        ears[key] = ear;
+      }
+
+      // --- Legs: four columns, pivots at hip height (top of leg) ---
+      const legAt = (lx, lz) => {
+        const leg = pivotAt([lx, 1.8, lz]);
+        addVox(leg, 0, -1.5, 0, E, 0.95);       // dy 0.3
+        addVox(leg, 0, -0.5, 0, E, 0.95);       // dy 1.3
+        addVox(leg, 0, -1.65, 0.3, ED, 0.8);    // foot
+        return leg;
+      };
+
+      const parts = {
+        legFL: legAt(-1.5, 1), legFR: legAt(1.5, 1),
+        legBL: legAt(-1.6, -3.5), legBR: legAt(1.6, -3.5),
+        trunk, tail, earL: ears.earL, earR: ears.earR,
+      };
+      group.userData = { scale, parts };
+      return { group, parts, body };
+    }
+
+    // ============ Perimeter fence + gate ============
+    function buildFence() {
+      const post = (x, z, h = 3) => {
+        for (let k = 0; k < h; k++) vox(x, YARD_TOP + 0.5 + k, z, 'fence');
+      };
+      // Back and front runs (front has the gate gap at |x| <= 4)
+      for (let x = -YARD; x <= YARD; x += 2) {
+        post(x, -YARD);
+        if (Math.abs(x) > 4) post(x, YARD);
+      }
+      // Side runs (skip corners; already covered)
+      for (let z = -YARD + 2; z <= YARD - 2; z += 2) {
+        post(-YARD, z);
+        post(YARD, z);
+      }
+      // Gate posts flank the opening
+      for (const gx of [-6, 6]) {
+        for (let k = 0; k < 5; k++) vox(gx, YARD_TOP + 0.5 + k, YARD, 'wood');
+      }
+    }
+
+    // ============ Startup ============
+    buildTerrain();
+    buildWater();
+    buildMudWallow();
+    buildDrainage();
+    buildPaths();
+    buildFeeding();
+    buildShelter();
+    buildEnrichment();
+    buildCaretakerStation();
+    buildVegetation();
+    buildRocks();
+    buildFence();
+    bakeVoxels();
+
+    // Herd placement: interface contract puts the herd at the WATER_SPOT
+    // area ([-17,-10], the pond-edge path). The adult stands on the path
+    // facing +x (downstream toward the wallow run). The calf stands on the
+    // same path column behind-right at (-16,-6): directly behind would bury
+    // it in the adult's 3.5-unit-long rear overhang, and the west strip is
+    // occupied by the pond rim and the scent-dig station stone ring (verified
+    // by scanning baked voxel occupancy, not by eye). Both stand on the path
+    // surface (y 0.52, s 0.9 -> top 0.97); the foot voxel bottom is -0.25
+    // design units below the pivot.
+    const PATH_TOP = 0.97;
+    const adultElephant = buildElephant({ scale: 1 });
+    adultElephant.group.position.set(-14, PATH_TOP + 0.25 * 0.7, -10);
+    adultElephant.group.rotation.y = Math.PI / 2;      // face +x
+    const calfElephant = buildElephant({ scale: 0.55 });
+    calfElephant.group.position.set(-16, PATH_TOP + 0.25 * 0.7 * 0.55, -6);
+    calfElephant.group.rotation.y = Math.PI / 2 - 0.4; // face +x, angled toward the adult
+    scene.add(adultElephant.group);
+    scene.add(calfElephant.group);
+    window.adultElephant = adultElephant;
+    window.calfElephant = calfElephant;
+
+    window.__H = { scene, camera, renderer, M, bakeCount: () => bakedTotal, bakedMeshes,
+      fps: 0,
+      setView: (theta, phi, radius, tx = 0, ty = 3, tz = 0) => {
+        spherical.theta = theta; spherical.phi = phi; spherical.radius = radius;
+        lookTarget.set(tx, ty, tz);
+      } };
+
+    // ============ Task 7: animation (walk cycle, follower, ripples, dust) ============
+    const ANIM = {
+      adultT: 0,            // gait clock, seconds
+      phase: 'walk',        // state machine: walk | pause | drink
+      walking: true,
+      distTraveled: 0,
+      // internal walker state
+      wpIndex: 13,          // next target waypoint: the water spot [-17,-10],
+                            // one cell west of the adult's start at [-14,-10]
+      pauseUntil: 0,
+      clock: 0,
+      trail: [],            // adult position history for the calf follower
+    };
+    window.__H.anim = ANIM;
+
+    // --- Pause points: keyed by the waypoint the adult reaches; the pause
+    // fires ON ARRIVAL at that waypoint. WATER_SPOT [-17,-10] IS waypoint 13,
+    // one cell west of the adult's start - the first water visit happens
+    // immediately. The other spots are not on the loop, so each visit attaches
+    // to the nearest loop waypoint (verified against PATH_WAYPOINTS geometry):
+    //   WALLOW_SPOT (0,2)  -> wp 39 [0,12]   (nearest loop point, 10 vox away)
+    //   SHADE_SPOT [16,-16] -> wp 24 [15,-13] (3.2 vox, at the roof edge)
+    //   FEED_SPOTS [15,4/7/10] -> wp 28/29/30 [18,2/6/10] (the feeding run)
+    const PAUSE_POINTS = new Map([
+      [13, 'water'],   // WATER_SPOT [-17,-10]
+      [24, 'shade'],   // SHADE_SPOT [16,-16] frontage (roof edge)
+      [28, 'feed'],    // FEED_SPOTS [15,4] frontage
+      [29, 'feed'],    // FEED_SPOTS [15,7] frontage
+      [30, 'feed'],    // FEED_SPOTS [15,10] frontage
+      [39, 'wallow'],  // closest loop point to WALLOW_SPOT (0,2)
+    ]);
+
+    const WALK_SPEED = 2;       // voxels per second along the loop
+    const GAIT_HZ = 1.1;        // leg swing cycles per second while walking
+    const TAIL_PERIOD = 4;      // tail flick every ~4 s
+
+    // Foot-rest convention: foot voxel bottom is 0.25 design units below the
+    // group pivot, so group y = surfaceTop + 0.25 * S (S = 0.7 * scale).
+    const footOffset = (scale) => 0.25 * 0.7 * scale;
+
+    // --- Surface height: precomputed occupancy of path voxels. Path tops are
+    // 0.97 (YARD_TOP+0.02 centre + 0.45 half-height); everything else is the
+    // 0.5 dirt floor. Built once from the baked path InstancedMesh.
+    const PATH_CELLS = new Set();
+    {
+      const mesh = bakedMeshes.path;
+      if (mesh) {
+        const m4 = new THREE.Matrix4();
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, m4);
+          PATH_CELLS.add(Math.round(m4.elements[12]) + ',' + Math.round(m4.elements[14]));
+        }
+      }
+    }
+    const surfaceTopAt = (x, z) =>
+      PATH_CELLS.has(Math.round(x) + ',' + Math.round(z)) ? 0.97 : YARD_TOP;
+
+    function setGaitPose(parts, t, amp) {
+      // Diagonal gait: FL+BR together, FR+BL together; trunk sways opposite.
+      const s = Math.sin(t * Math.PI * 2);
+      parts.legFL.rotation.x = s * amp;
+      parts.legBR.rotation.x = s * amp;
+      parts.legFR.rotation.x = -s * amp;
+      parts.legBL.rotation.x = -s * amp;
+      parts.trunk.rotation.x = -s * amp * 0.3;
+      parts.trunk.rotation.z = Math.sin(t * Math.PI) * 0.1;
+    }
+
+    function setIdlePose(parts, body, t) {
+      // Idle: slow ear flutter + trunk sway + subtle breathing on the torso.
+      const flutter = Math.sin(t * 1.1) * 0.16 + Math.sin(t * 2.3) * 0.04;
+      parts.earL.rotation.y = -0.08 + flutter;
+      parts.earR.rotation.y = 0.08 - flutter;
+      parts.trunk.rotation.x = Math.sin(t * 0.7) * 0.08;
+      parts.trunk.rotation.z = Math.sin(t * 0.45) * 0.08;
+      body.scale.set(1, 1 + Math.sin(t * 0.9) * 0.012, 1);
+    }
+
+    function applyTailFlick(parts, t) {
+      // Tail flicks in a ~4 s cycle: brief burst, then rest.
+      const cyc = t % TAIL_PERIOD;
+      const flick = cyc < 0.5 ? Math.sin((cyc / 0.5) * Math.PI) * 0.8 : 0;
+      parts.tail.rotation.x = -flick;
+      parts.tail.rotation.z = flick * 0.3;
+    }
+
+    const wrapAngle = (a) => {
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      return a;
+    };
+
+    // --- Water ripples: resolve each WATER_SURFACES entry to its baked
+    // instance index once (positions are unique per material), then animate
+    // only those instance matrices per frame.
+    const RIPPLE = [];
+    const RIPPLE_MESHES = new Set();
+    {
+      const m4 = new THREE.Matrix4();
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const scl = new THREE.Vector3();
+      for (const surf of WATER_SURFACES) {
+        const mesh = bakedMeshes[surf.mat];
+        if (!mesh) continue;
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, m4);
+          m4.decompose(pos, quat, scl);
+          if (Math.round(pos.x) === surf.x && Math.abs(pos.y - surf.y) < 0.01
+              && Math.round(pos.z) === surf.z) {
+            RIPPLE.push({ mesh, index: i, px: pos.x, pz: pos.z, baseY: pos.y,
+              amp: surf.amp, phase: surf.phase, sx: scl.x, sy: scl.y, sz: scl.z });
+            RIPPLE_MESHES.add(mesh);
+            break;
+          }
+        }
+      }
+    }
+    const rippleM4 = new THREE.Matrix4();
+    function updateRipples(t) {
+      for (const r of RIPPLE) {
+        const y = r.baseY + r.amp * Math.sin(t * 1.5 + r.phase);
+        rippleM4.makeScale(r.sx, r.sy, r.sz);
+        rippleM4.setPosition(r.px, y, r.pz);
+        r.mesh.setMatrixAt(r.index, rippleM4);
+      }
+      for (const mesh of RIPPLE_MESHES) mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // --- Dust puffs: pool of 12 recycled boxes behind the adult's rear feet.
+    const DUST_POOL = [];
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Mesh(boxGeo, M.dust.clone());
+      m.visible = false;
+      scene.add(m);
+      DUST_POOL.push({ mesh: m, life: -1 });
+    }
+    let dustTimer = 0.7;
+    function spawnDust(x, y, z) {
+      const slot = DUST_POOL.find(d => d.life < 0);
+      if (!slot) return;
+      slot.life = 0;
+      slot.mesh.visible = true;
+      slot.mesh.position.set(x, y + 0.15, z);
+      slot.mesh.scale.setScalar(0.25);
+      slot.mesh.material.opacity = 0.55;
+    }
+    function updateDust(dt) {
+      for (const d of DUST_POOL) {
+        if (d.life < 0) continue;
+        d.life += dt;
+        const k = d.life / 1.2;
+        if (k >= 1) { d.life = -1; d.mesh.visible = false; continue; }
+        d.mesh.scale.setScalar(0.25 + k * 0.9);
+        d.mesh.position.y += dt * 0.35;
+        d.mesh.material.opacity = 0.55 * (1 - k);
+      }
+    }
+
+    let trailTimer = 0;
+    function recordTrail() {
+      const g = adultElephant.group;
+      ANIM.trail.push({ t: ANIM.clock, x: g.position.x, z: g.position.z });
+      // 10 Hz sampling, keep 6 s - comfortably covers the 2.5 s follower lag.
+      if (ANIM.trail.length > 60) ANIM.trail.shift();
+    }
+
+    function updateAdult(dt) {
+      const e = adultElephant;
+      const g = e.group;
+      const parts = e.parts;
+      const t = ANIM.clock;
+
+      if (ANIM.phase === 'pause' || ANIM.phase === 'drink') {
+        // Resource visit: drink/mud pose = lowered head via the trunk pivot,
+        // ear flutter, breathing. Resume walking when the pause expires.
+        ANIM.walking = false;
+        const elapsed = t - (ANIM.pauseUntil - (ANIM.pauseDur || 4));
+        const dip = ANIM.phase === 'drink'
+          ? Math.sin(Math.min(1, Math.max(0, elapsed / 2)) * Math.PI)   // trunk to water and back
+          : 0.25;                                                        // wallow/feed: head low
+        parts.trunk.rotation.x = -0.5 * dip + Math.sin(t * 0.7) * 0.05;
+        parts.trunk.rotation.z = Math.sin(t * 0.5) * 0.07;
+        const flutter = Math.sin(t * 1.1) * 0.14;
+        parts.earL.rotation.y = -0.08 + flutter;
+        parts.earR.rotation.y = 0.08 - flutter;
+        for (const k of ['legFL', 'legFR', 'legBL', 'legBR'])
+          parts[k].rotation.x *= Math.max(0, 1 - dt * 6);                // settle legs
+        applyTailFlick(parts, t);
+        e.body.scale.set(1, 1 + Math.sin(t * 0.9) * 0.012, 1);
+        e.body.position.y *= Math.max(0, 1 - dt * 4);                    // settle bob
+        g.position.y = surfaceTopAt(g.position.x, g.position.z) + footOffset(1);
+        if (t >= ANIM.pauseUntil) {
+          ANIM.phase = 'walk';
+          ANIM.walking = true;
+        }
+        return;
+      }
+
+      // --- walk phase ---
+      ANIM.walking = true;
+      const wp = PATH_WAYPOINTS[ANIM.wpIndex];
+      const dx = wp[0] - g.position.x, dz = wp[1] - g.position.z;
+      const dist = Math.hypot(dx, dz);
+      const step = WALK_SPEED * dt;
+
+      // smooth yaw toward the next waypoint (model faces +z at yaw 0)
+      if (dist > 1e-4) {
+        const targetYaw = Math.atan2(dx, dz);
+        g.rotation.y += wrapAngle(targetYaw - g.rotation.y) * Math.min(1, dt * 4);
+      }
+
+      if (dist <= step) {
+        g.position.x = wp[0];
+        g.position.z = wp[1];
+        ANIM.distTraveled += dist;
+        const arrivedAt = ANIM.wpIndex;
+        ANIM.wpIndex = (ANIM.wpIndex + 1) % PATH_WAYPOINTS.length;
+        const pauseKind = PAUSE_POINTS.get(arrivedAt);
+        if (pauseKind) {
+          ANIM.phase = pauseKind === 'water' ? 'drink' : 'pause';
+          ANIM.pauseDur = 3 + ((ANIM.wpIndex * 7919) % 100) / 100 * 3;    // 3-6 s
+          ANIM.pauseUntil = t + ANIM.pauseDur;
+          ANIM.walking = false;
+          // face the resource while pausing: water = -z (into the pond),
+          // feed = -x (troughs at x=15, path at x=18). Shade and wallow keep
+          // their arrival heading (a pause, not a directed drink).
+          if (pauseKind === 'water') g.rotation.y = Math.PI;
+          else if (pauseKind === 'feed') g.rotation.y = -Math.PI / 2;
+          recordTrail();
+          return;
+        }
+      } else {
+        g.position.x += (dx / dist) * step;
+        g.position.z += (dz / dist) * step;
+        ANIM.distTraveled += step;
+      }
+      g.position.y = surfaceTopAt(g.position.x, g.position.z) + footOffset(1);
+
+      // gait + body bob (bob rides the torso group, legs stay planted)
+      ANIM.adultT += dt;
+      const phase = ANIM.adultT * GAIT_HZ;
+      setGaitPose(parts, phase, 0.42);
+      e.body.position.y = Math.abs(Math.sin(phase * Math.PI * 2)) * 0.05;
+      e.body.scale.set(1, 1, 1);
+      applyTailFlick(parts, t);
+    }
+
+    function updateCalf(dt) {
+      const e = calfElephant;
+      const g = e.group;
+      const parts = e.parts;
+      const t = ANIM.clock;
+      // Follow the adult's recorded position history with a 2.5 s lag.
+      const lagT = t - 2.5;
+      let target = null;
+      for (let i = ANIM.trail.length - 1; i >= 0; i--) {
+        if (ANIM.trail[i].t <= lagT) { target = ANIM.trail[i]; break; }
+      }
+      if (!target && ANIM.trail.length) target = ANIM.trail[0];
+      if (!target) return;
+
+      const dx = target.x - g.position.x, dz = target.z - g.position.z;
+      const dist = Math.hypot(dx, dz);
+      // Pre-move gap decides whether to freeze the approach (the hard clamp
+      // below keeps the two >= 2 voxels apart regardless).
+      const gapToAdult = Math.hypot(
+        adultElephant.group.position.x - g.position.x,
+        adultElephant.group.position.z - g.position.z);
+
+      let speed = WALK_SPEED * 0.95;
+      if (gapToAdult < 2) speed = 0;                  // freeze approach
+      const moving = dist > 0.05 && speed > 0;
+      if (moving) {
+        const step = Math.min(speed * dt, dist);
+        g.position.x += (dx / dist) * step;
+        g.position.z += (dz / dist) * step;
+        const targetYaw = Math.atan2(dx, dz);
+        g.rotation.y += wrapAngle(targetYaw - g.rotation.y) * Math.min(1, dt * 5);
+      }
+      // Hard-clamp the gap AFTER movement: project the calf radially out of the
+      // adult's 2-voxel radius so the silhouettes never intersect. Clamping on
+      // the post-move position (not the pre-move gap) is what holds minGap >= 2
+      // even when the adult walks into a stationary calf.
+      {
+        const ax = g.position.x - adultElephant.group.position.x;
+        const az = g.position.z - adultElephant.group.position.z;
+        const d = Math.hypot(ax, az);
+        if (d < 2.02) {
+          const inv = d > 1e-6 ? 1 / d : 0;
+          const nx = d > 1e-6 ? ax * inv : 1;
+          const nz = d > 1e-6 ? az * inv : 0;
+          g.position.x = adultElephant.group.position.x + nx * 2.02;
+          g.position.z = adultElephant.group.position.z + nz * 2.02;
+        }
+      }
+      g.position.y = surfaceTopAt(g.position.x, g.position.z) + footOffset(0.55);
+
+      // Own leg swing at higher frequency - shorter legs, faster gait.
+      if (moving) {
+        e.calfT = (e.calfT || 0) + dt;
+        setGaitPose(parts, e.calfT * GAIT_HZ * 1.7, 0.5);
+        applyTailFlick(parts, t + 1.7);
+      } else {
+        setIdlePose(parts, e.body, t);
+        applyTailFlick(parts, t + 1.7);
+      }
+    }
+
+    window.animateWorld = function animateWorld(dt) {
+      dt = Math.min(dt, 0.1);
+      ANIM.clock += dt;
+      updateAdult(dt);
+      updateCalf(dt);
+      updateRipples(ANIM.clock);
+      // dust behind the adult's rear feet while walking (~0.7 s cadence)
+      if (ANIM.walking) {
+        dustTimer -= dt;
+        if (dustTimer <= 0) {
+          dustTimer = 0.7;
+          const g = adultElephant.group;
+          spawnDust(g.position.x - Math.sin(g.rotation.y) * 2.5,
+                    g.position.y,
+                    g.position.z - Math.cos(g.rotation.y) * 2.5);
+        }
+      }
+      // trail at 10 Hz (independent of frame rate)
+      trailTimer -= dt;
+      if (trailTimer <= 0) { trailTimer = 0.1; recordTrail(); }
+      updateDust(dt);
+    };
+    // Module-scope consts are not window globals; expose the probe/animation APIs.
+    window.WATER_SURFACES = WATER_SURFACES;
+    window.PATH_WAYPOINTS = PATH_WAYPOINTS;
+    window.HABITAT_SPOTS = { FEED_SPOTS, WALLOW_SPOT, SHADE_SPOT, WATER_SPOT };
+
+    // ============ Camera + inline orbit controls ============
+    // Plan Task 8 pinned radius 70 / lookAt (0,3,0), but projected NDC checks
+    // showed that frames the SE fence corner at y=-1.43 and leaves the
+    // caretaker station at (32-40, 32-48) entirely below the bottom edge.
+    // The plan's own requirement ("whole yard including the caretaker station
+    // from first frame") wins: r=125 with lookAt shifted toward the station
+    // fits every fence corner and the full station bbox within |NDC| <= 0.90.
+    const spherical = { theta: 0.6, phi: 0.65, radius: 125 };
+    const lookTarget = new THREE.Vector3(6, 3, 6);
+
+    function updateCamera() {
+      camera.position.set(
+        lookTarget.x + spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta),
+        lookTarget.y + spherical.radius * Math.cos(spherical.phi),
+        lookTarget.z + spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta),
+      );
+      camera.lookAt(lookTarget);
+    }
+
+    let isDragging = false;
+    let previousMouse = { x: 0, y: 0 };
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      previousMouse = { x: e.clientX, y: e.clientY };
+    });
+    window.addEventListener('pointerup', () => { isDragging = false; });
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      spherical.theta -= (e.clientX - previousMouse.x) * 0.005;
+      spherical.phi = Math.max(0.2, Math.min(Math.PI / 2 - 0.1,
+        spherical.phi + (e.clientY - previousMouse.y) * 0.005));
+      previousMouse = { x: e.clientX, y: e.clientY };
+    });
+    renderer.domElement.addEventListener('wheel', (e) => {
+      spherical.radius = Math.max(15, Math.min(160, spherical.radius + e.deltaY * 0.05));
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ============ Render loop ============
+    const clock = new THREE.Clock();
+    let fpsFrames = 0, fpsWindowStart = performance.now();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+      if (window.animateWorld) window.animateWorld(dt);
+      updateCamera();
+      renderer.render(scene, camera);
+      // FPS exposure (plan Task 8): count rAF frames, publish once per second.
+      fpsFrames++;
+      const now = performance.now();
+      if (now - fpsWindowStart >= 1000) {
+        window.__H.fps = Math.round((fpsFrames * 1000) / (now - fpsWindowStart));
+        fpsFrames = 0;
+        fpsWindowStart = now;
+      }
+    }
+    animate();
+  </script>
+</body>
+</html>
